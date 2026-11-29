@@ -1,18 +1,34 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Hopper</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="material.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Hopper</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="material.css">
+</head>
 <body>
   <aside class="sidebar">
     <a class="brand" href="#" aria-label="Hopper home"><span class="brand-mark">h<span>•</span></span>hopper<span class="brand-dot">.</span></a>
     <div class="eyebrow">YOUR SPACE</div>
     <nav id="navigation" aria-label="Library navigation">
       <button data-view="all" class="nav-item active"><span>▤</span> Your hopper <b id="library-count">0</b></button>
+      <button data-view="inbox" class="nav-item"><span>✦</span> Inbox <b id="inbox-count">0</b></button>
       <button data-view="continue" class="nav-item"><span>◷</span> Continue listening</button>
       <button data-view="podcasts" class="nav-item"><span>◉</span> Podcasts</button>
       <button data-view="audiobook" class="nav-item"><span>▥</span> Audiobooks</button>
       <button data-view="audio" class="nav-item"><span>♫</span> Audio</button>
       <button data-view="video" class="nav-item"><span>▷</span> Video</button>
       <button data-view="folders" class="nav-item"><span>▱</span> Folders</button>
+      <button data-view="bookmarks" class="nav-item"><span>☆</span> Bookmarks <b id="bookmarks-count">0</b></button>
     </nav>
+    <div class="side-divider"></div>
+    <div class="side-section-head">
+      <div class="eyebrow">YOUR SHELVES</div>
+      <button id="new-shelf" class="side-mini-btn" title="Create shelf" aria-label="Create shelf">＋</button>
+    </div>
+    <nav id="shelf-list" class="shelf-nav" aria-label="Shelves"></nav>
     <div class="side-divider"></div>
     <div class="eyebrow">CONNECTED TO YOU</div>
     <button id="devices-nav" class="nav-item"><span>▣</span> Your devices <b id="device-count">1</b></button>
@@ -21,29 +37,155 @@
     <div class="sidebar-bottom"><span class="live-dot"></span><div><strong id="device-name">This device</strong><small>Your library lives with you.</small></div></div>
   </aside>
   <main>
-    <header class="topbar"><div class="breadcrumb">YOUR LIBRARY <span>/</span> <strong id="crumb">All media</strong></div><div class="top-actions"><button id="refresh" class="icon-button" title="Refresh paired libraries" aria-label="Refresh paired libraries">↻</button><button id="appearance" class="avatar" title="Appearance" aria-label="Appearance settings">H</button></div></header>
-    <section class="intro"><div><div class="eyebrow accent">GOOD THINGS, LINED UP.</div><h1 id="view-title">In the hopper<span>.</span></h1><p id="view-description">A home for everything you want to hear. And see.</p></div><button id="add" class="primary">＋ Put something in</button></section>
+    <header class="topbar">
+      <div class="breadcrumb">YOUR LIBRARY <span>/</span> <strong id="crumb">All media</strong></div>
+      <div class="top-actions">
+        <button id="shortcuts-btn" class="icon-button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+        <button id="refresh" class="icon-button" title="Refresh paired libraries" aria-label="Refresh paired libraries">↻</button>
+        <button id="appearance" class="avatar" title="Appearance" aria-label="Appearance settings">H</button>
+      </div>
+    </header>
+    <section class="intro">
+      <div>
+        <div class="eyebrow accent">GOOD THINGS, LINED UP.</div>
+        <h1 id="view-title">In the hopper<span>.</span></h1>
+        <p id="view-description">A home for everything you want to hear. And see.</p>
+      </div>
+      <div class="intro-actions">
+        <button id="edit-shelf-btn" class="secondary" hidden>⚙ Edit shelf</button>
+        <button id="add" class="primary">＋ Put something in</button>
+      </div>
+    </section>
     <section id="continue-card" class="continue-card" hidden></section>
     <section id="added-folders" aria-labelledby="added-folders-heading" hidden>
       <header><h2 id="added-folders-heading">Added folders</h2><button class="secondary" data-shared-folders>Share a folder…</button></header>
       <div id="added-folder-rows" aria-live="polite"></div>
     </section>
     <section class="library-section">
-      <div class="library-toolbar"><div class="section-label" id="section-label">Your collection <span>0 items</span></div><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Find something good…" aria-label="Search your media"></label><button id="play-all" class="secondary">▶ Play all</button></div>
+      <div class="library-toolbar">
+        <div class="section-label" id="section-label">Your collection <span>0 items</span></div>
+        <label class="search">
+          <span>⌕</span>
+          <input id="search" type="search" placeholder="Find titles, transcripts, notes…" aria-label="Search your media">
+        </label>
+        <button id="spoiler-toggle" class="chip" title="Hide transcript &amp; chapter search hits ahead of your listening position" aria-pressed="false" hidden>Spoiler-safe</button>
+        <button id="play-all" class="secondary">▶ Play all</button>
+      </div>
+      <div id="filter-bar" class="filter-bar">
+        <div class="filter-chips">
+          <button class="chip active" data-smart="all">All</button>
+          <button class="chip" data-smart="unplayed">Unplayed</button>
+          <button class="chip" data-smart="in_progress">In progress</button>
+          <button class="chip" data-smart="local">On this device</button>
+          <button class="chip" data-smart="quick">Quick &lt; 25m</button>
+          <button class="chip" data-smart="finished">Finished</button>
+          <button class="chip" data-smart="archived">Archived</button>
+        </div>
+        <div class="filter-controls">
+          <button id="group-toggle" class="chip" title="Group multi-file audiobooks and series" aria-pressed="false">▤ Series</button>
+          <select id="sort-select" class="toolbar-select" aria-label="Sort items">
+            <option value="folder">Folder &amp; title</option>
+            <option value="recent">Recently added</option>
+            <option value="title">Title A–Z</option>
+            <option value="short">Shortest first</option>
+            <option value="long">Longest first</option>
+            <option value="played">Recently played</option>
+          </select>
+        </div>
+      </div>
       <div id="folder-list" class="folders" hidden></div>
+      <div id="deep-search" hidden></div>
       <div id="collection"></div>
     </section>
-    <footer class="library-footer"><span>Made for your own collection.</span><span id="connection-status">LOCAL FIRST · YOURS ALWAYS</span></footer>
+    <footer class="library-footer">
+      <span>Made for your own collection.</span>
+      <span id="connection-status">LOCAL FIRST · YOURS ALWAYS</span>
+    </footer>
   </main>
-  <aside class="queue-panel"><div class="queue-heading"><h2>Up next<span id="queue-count">0</span></h2><button id="clear-queue" class="text-button">Clear</button></div><p class="queue-subtitle">Settle in. We’ll keep things moving.</p><div id="queue"></div><div class="queue-tip"><span>↗</span><p>Your queue stays on this device.<br>Your place follows you.</p></div></aside>
+  <aside class="queue-panel">
+    <div class="queue-heading">
+      <h2>Up next<span id="queue-count">0</span></h2>
+      <div class="queue-head-actions">
+        <button id="fill-time" class="chip" title="Auto-pack a queue for your walk or commute">◷ Fill time</button>
+        <button id="clear-queue" class="text-button">Clear</button>
+      </div>
+    </div>
+    <p class="queue-subtitle" id="queue-subtitle">Settle in. We’ll keep things moving.</p>
+    <div id="queue"></div>
+    <div class="queue-tip"><span>↗</span><p>Drag to reorder.<br>Your place follows you across devices.</p></div>
+  </aside>
+  <aside id="transcript-drawer" class="transcript-drawer" aria-label="Synced transcript" hidden>
+    <div class="transcript-head">
+      <div><strong>Transcript</strong><small>Click any line to jump · ☆ to quote</small></div>
+      <button id="transcript-close" class="icon-button" aria-label="Close transcript">×</button>
+    </div>
+    <input id="transcript-search" type="search" placeholder="Filter transcript lines…" aria-label="Filter transcript">
+    <div id="transcript-body" class="transcript-body"></div>
+  </aside>
   <section class="player" aria-label="Media player">
-    <div class="now-playing"><div id="player-art" class="art tone-0">♪</div><div class="now-text"><strong id="player-title">Your next good listen</strong><small id="player-subtitle">Pick something from your hopper</small></div><button id="chapters" class="icon-button" aria-label="Show chapters" title="Chapters">☷</button></div>
-    <div class="playback"><div class="transport"><button id="previous" class="icon-button" aria-label="Previous item">❮</button><button id="rewind" class="icon-button skip" aria-label="Back 15 seconds">↶<small>15</small></button><button id="toggle-play" class="play-button" aria-label="Play">▶</button><button id="forward" class="icon-button skip" aria-label="Forward 30 seconds">↷<small>30</small></button><button id="next" class="icon-button" aria-label="Next item">❯</button></div><div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Playback position"><span id="duration">0:00</span></div></div>
-    <div class="player-options"><select id="rate" aria-label="Playback speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select><button id="show-video" class="icon-button" title="Show video" aria-label="Show video" hidden>▣</button><span id="playback-status">READY WHEN YOU ARE</span></div>
+    <div class="now-playing">
+      <div id="player-art" class="art tone-0">♪</div>
+      <div class="now-text">
+        <strong id="player-title">Your next good listen</strong>
+        <small id="player-subtitle">Pick something from your hopper</small>
+      </div>
+      <div class="now-tools">
+        <button id="bookmark-now" class="icon-button" aria-label="Add bookmark (B)" title="Add bookmark (B)">☆</button>
+        <button id="transcript-toggle" class="icon-button" aria-label="Toggle transcript (T)" title="Synced transcript (T)">≡</button>
+        <button id="chapters" class="icon-button" aria-label="Show chapters and details" title="Chapters &amp; details">☷</button>
+      </div>
+    </div>
+    <div class="playback">
+      <div class="transport">
+        <button id="previous" class="icon-button" aria-label="Previous item">❮</button>
+        <button id="rewind" class="icon-button skip" aria-label="Back 15 seconds (J)">↶<small>15</small></button>
+        <button id="toggle-play" class="play-button" aria-label="Play (Space)">▶</button>
+        <button id="forward" class="icon-button skip" aria-label="Forward 30 seconds (L)">↷<small>30</small></button>
+        <button id="next" class="icon-button" aria-label="Next item">❯</button>
+      </div>
+      <div class="timeline">
+        <span id="elapsed">0:00</span>
+        <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Playback position">
+        <span id="duration">0:00</span>
+      </div>
+    </div>
+    <div class="player-options">
+      <select id="rate" aria-label="Playback speed">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.15">1.15×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.4">1.4×</option>
+        <option value="1.5">1.5×</option>
+        <option value="1.75">1.75×</option>
+        <option value="2">2×</option>
+        <option value="2.25">2.25×</option>
+        <option value="2.5">2.5×</option>
+      </select>
+      <button id="sleep-timer" class="icon-button sleep-btn" title="Sleep timer" aria-label="Sleep timer">☾</button>
+      <div class="volume-wrap">
+        <button id="mute" class="icon-button" title="Mute (M)" aria-label="Mute"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg></button>
+        <input id="volume" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume">
+      </div>
+      <button id="show-video" class="icon-button" title="Show video" aria-label="Show video" hidden>▣</button>
+      <span id="playback-status">READY WHEN YOU ARE</span>
+    </div>
   </section>
-  <div id="video-container" hidden><button id="close-video" class="icon-button" aria-label="Close video">×</button><video id="media" playsinline preload="metadata"></video></div>
-  <dialog id="dialog"><div class="dialog-heading"><h2 id="dialog-title"></h2><button id="dialog-close" class="icon-button" aria-label="Close dialog">×</button></div><div id="dialog-body"></div></dialog>
-  <div id="toast" role="status" hidden></div><div id="drop-overlay" hidden><div>Put it in the hopper<span>Drop audio, video, or an audiobook here.</span></div></div>
-  <input type="file" id="file-input" multiple hidden accept="audio/*,video/*,.m4b,.flac,.opus,.mkv"><input type="file" id="folder-input" webkitdirectory multiple hidden>
+  <div id="video-container" hidden>
+    <button id="close-video" class="icon-button" aria-label="Close video">×</button>
+    <video id="media" playsinline preload="metadata"></video>
+  </div>
+  <dialog id="dialog">
+    <div class="dialog-heading">
+      <h2 id="dialog-title"></h2>
+      <button id="dialog-close" class="icon-button" aria-label="Close dialog">×</button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <div id="drop-overlay" hidden><div>Put it in the hopper<span>Drop audio, video, or an audiobook here.</span></div></div>
+  <input type="file" id="file-input" multiple hidden accept="audio/*,video/*,.m4b,.flac,.opus,.mkv">
+  <input type="file" id="folder-input" webkitdirectory multiple hidden>
   <script type="module" src="app.js"></script>
-</body></html>
+</body>
+</html>

@@ -76,6 +76,7 @@ impl Node {
             ensure!(old.is_some_and(|j| j.state != "cancelled"), "job cancelled");
             Ok(job.clone())
         })?;
+        self.notify_change("jobs");
         Ok(())
     }
     #[cfg(not(target_os = "ios"))]

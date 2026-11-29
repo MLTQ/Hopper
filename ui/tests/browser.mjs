@@ -40,6 +40,23 @@ const server = createServer(async (request, response) => {
       let body=''; for await (const chunk of request) body+=chunk;
       podcastAction=JSON.parse(body); response.end(JSON.stringify({job_ids:[]})); return;
     }
+    if (path === '/api/podcasts/jobs/cut-ready/analysis') {
+      response.end(JSON.stringify({
+        job_id:'cut-ready', episode_id:'episode-download', show_id:'show-0',
+        episode_title:'The next adventure', show_title:'The Quiet Hours',
+        state:'ready', message:'Ready', source_duration:1800, removed_seconds:45,
+        original_id:items[0].id, output_id:items[0].id,
+        options:{keep_promos:true,fade_ms:20,minimum_confidence:0.9,auto_process:false},
+        segments:[{index:0,start:120,end:165,kind:'ad',confidence:0.97,reason:'Host-read sponsor with promo code',would_cut:true,excluded:false,active_cut:true}],
+        timeline:[{source_start:0,source_end:120,output_start:0},{source_start:165,source_end:1800,output_start:120}],
+      })); return;
+    }
+    if (path === '/api/search') {
+      response.end(JSON.stringify({hits:[{item_id:items[0].id,source_type:'transcript',timestamp:42,title:items[0].title,subtitle:'Rob Walker',snippet:'noticed the quiet [detail]',kind:'audiobook'}],spoiler_filtered:1})); return;
+    }
+    if (path === '/api/queue/fill') {
+      response.end(JSON.stringify({item_ids:[items[0].id,items[1].id],total_seconds:1800,target_seconds:1800})); return;
+    }
     if (path === '/api/queue' && request.method === 'POST') {
       let body = ''; for await (const chunk of request) body += chunk; queued = JSON.parse(body);
     }
@@ -214,6 +231,30 @@ try {
   assert.deepEqual(queued.items, season.map(item => item.id), 'folder playback must exclude sibling plotlines and seasons');
   await evaluate("document.getElementById('next').click()");
   await waitFor(() => queued?.current === season[6].id, 'next episode in the same season');
+  // Exercise upgraded organization views, series grouping, inbox, bookmarks, and Edit desk.
+  await evaluate("document.querySelector('[data-view=all]').click()");
+  await evaluate("document.getElementById('group-toggle').click()");
+  await waitFor(() => evaluate("document.querySelectorAll('.series-card').length > 0"), 'series grouping');
+  await evaluate("document.getElementById('group-toggle').click()");
+  await evaluate("document.querySelector('[data-view=inbox]').click()");
+  await waitFor(() => evaluate("document.querySelectorAll('.inbox-row').length > 0"), 'inbox triage view');
+  await evaluate("document.querySelector('[data-view=bookmarks]').click()");
+  await waitFor(() => evaluate("document.getElementById('collection').textContent.includes('No bookmarks yet')"), 'bookmarks empty state');
+  await evaluate("document.getElementById('new-shelf').click()");
+  await waitFor(() => evaluate("!!document.getElementById('shelf-form')"), 'new shelf modal');
+  await evaluate("document.getElementById('dialog').close()");
+  await evaluate("document.getElementById('shortcuts-btn').click()");
+  await waitFor(() => evaluate("document.querySelectorAll('.shortcut-row').length >= 6"), 'shortcuts dialog');
+  await evaluate("document.getElementById('dialog').close()");
+  library.podcasts.jobs = [{id:'cut-ready',show_id:'show-0',episode_id:'episode-download',state:'ready',message:'Ready',created_at:2,removed_seconds:45,has_analysis:true}];
+  await evaluate("document.querySelector('[data-view=podcasts]').click()");
+  await waitFor(() => evaluate("!!document.querySelector('[data-cutting-room]')"), 'podcasts cutting room');
+  await evaluate("document.querySelector('[data-cutting-room]').click()");
+  await waitFor(() => evaluate("!!document.querySelector('[data-job-inspect]')"), 'edit desk inspect button');
+  await evaluate("document.querySelector('[data-job-inspect]').click()");
+  await waitFor(() => evaluate("document.querySelectorAll('.segment-row').length === 1"), 'edit desk segment timeline');
+  await screenshot('edit-desk');
+  await evaluate("document.getElementById('dialog').close()");
   assert.deepEqual(errors, [], `Browser errors: ${errors.join(', ')}`);
   console.log(`Browser checks passed. Screenshots: ${output}`);
 } finally {

@@ -1,6 +1,6 @@
 mod imported_folders;
 
-use crate::model::{Progress, now};
+use crate::model::{Bookmark, MediaOverride, Progress, Shelf, now};
 use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -8,12 +8,38 @@ use std::{path::Path, sync::Mutex};
 
 pub struct Store(Mutex<Connection>);
 
+#[derive(Clone, Debug)]
+pub struct SearchDoc {
+    pub item_id: String,
+    pub source_type: String,
+    pub timestamp: f64,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FtsHit {
+    pub item_id: String,
+    pub source_type: String,
+    pub timestamp: f64,
+    pub title: String,
+    pub snippet: String,
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let mut c = Connection::open(path)?;
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
-            PRIMARY KEY(kind,key));")?;
+            PRIMARY KEY(kind,key));
+            CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
+                item_id UNINDEXED,
+                source_type UNINDEXED,
+                timestamp UNINDEXED,
+                title,
+                body,
+                tokenize='unicode61'
+            );")?;
         imported_folders::initialize(&mut c)?;
         Ok(Self(Mutex::new(c)))
     }
@@ -155,6 +181,203 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn next_revision(&self) -> Result<u64> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let clock: String = tx
+            .query_row(
+                "SELECT value FROM records WHERE kind='meta' AND key='clock'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "0".into());
+        let rev = clock
+            .parse::<u64>()?
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("revision exhausted"))?;
+        tx.execute(
+            "INSERT OR REPLACE INTO records VALUES('meta','clock',?1)",
+            [rev.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(rev)
+    }
+
+    pub fn merge_overrides(&self, records: &[MediaOverride]) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let clock: String = tx
+            .query_row(
+                "SELECT value FROM records WHERE kind='meta' AND key='clock'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "0".into());
+        let mut clock = clock.parse::<u64>()?;
+        for r in records {
+            if !r.validate() {
+                bail!("peer sent invalid media override");
+            }
+            clock = clock.max(r.revision);
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM records WHERE kind='media_override' AND key=?1",
+                    [&r.item_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let replace = match old {
+                Some(s) => r.newer_than(&serde_json::from_str(&s)?),
+                None => true,
+            };
+            if replace {
+                tx.execute(
+                    "INSERT OR REPLACE INTO records VALUES('media_override',?1,?2)",
+                    params![r.item_id, serde_json::to_string(r)?],
+                )?;
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO records VALUES('meta','clock',?1)",
+            [clock.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn merge_shelves(&self, records: &[Shelf]) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let clock: String = tx
+            .query_row(
+                "SELECT value FROM records WHERE kind='meta' AND key='clock'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "0".into());
+        let mut clock = clock.parse::<u64>()?;
+        for r in records {
+            if !r.validate() {
+                bail!("peer sent invalid shelf");
+            }
+            clock = clock.max(r.revision);
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM records WHERE kind='shelf' AND key=?1",
+                    [&r.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let replace = match old {
+                Some(s) => r.newer_than(&serde_json::from_str(&s)?),
+                None => true,
+            };
+            if replace {
+                tx.execute(
+                    "INSERT OR REPLACE INTO records VALUES('shelf',?1,?2)",
+                    params![r.id, serde_json::to_string(r)?],
+                )?;
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO records VALUES('meta','clock',?1)",
+            [clock.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn merge_bookmarks(&self, records: &[Bookmark]) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let clock: String = tx
+            .query_row(
+                "SELECT value FROM records WHERE kind='meta' AND key='clock'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "0".into());
+        let mut clock = clock.parse::<u64>()?;
+        for r in records {
+            if !r.validate() {
+                bail!("peer sent invalid bookmark");
+            }
+            clock = clock.max(r.revision);
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM records WHERE kind='bookmark' AND key=?1",
+                    [&r.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let replace = match old {
+                Some(s) => r.newer_than(&serde_json::from_str(&s)?),
+                None => true,
+            };
+            if replace {
+                tx.execute(
+                    "INSERT OR REPLACE INTO records VALUES('bookmark',?1,?2)",
+                    params![r.id, serde_json::to_string(r)?],
+                )?;
+            }
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO records VALUES('meta','clock',?1)",
+            [clock.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn replace_search_index(&self, docs: &[SearchDoc]) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        tx.execute("DELETE FROM search_fts", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO search_fts(item_id, source_type, timestamp, title, body) VALUES(?1,?2,?3,?4,?5)",
+            )?;
+            for doc in docs {
+                stmt.execute(params![
+                    doc.item_id,
+                    doc.source_type,
+                    doc.timestamp,
+                    doc.title,
+                    doc.body
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn query_search(&self, match_expr: &str, limit: usize) -> Result<Vec<FtsHit>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt = c.prepare(
+            "SELECT item_id, source_type, CAST(timestamp AS REAL), title,
+                    snippet(search_fts, 4, '[', ']', '…', 18)
+             FROM search_fts
+             WHERE search_fts MATCH ?1
+             ORDER BY bm25(search_fts, 2.0, 1.0)
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![match_expr, limit as i64], |r| {
+            Ok(FtsHit {
+                item_id: r.get(0)?,
+                source_type: r.get(1)?,
+                timestamp: r.get(2)?,
+                title: r.get(3)?,
+                snippet: r.get(4)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
     }
 }
 

@@ -166,9 +166,15 @@ impl Node {
         let _guard = self.0.refreshing.lock().await;
         let peers = self.0.store.all::<Peer>("peer")?;
         let updates = self.0.store.all::<Progress>("progress")?;
+        let overrides = self.0.store.all::<MediaOverride>("media_override")?;
+        let shelves = self.0.store.all::<Shelf>("shelf")?;
+        let bookmarks = self.0.store.all::<Bookmark>("bookmark")?;
         let mut pending = stream::iter(peers.into_iter().map(|peer| {
             let node = self.clone();
             let updates = updates.clone();
+            let overrides = overrides.clone();
+            let shelves = shelves.clone();
+            let bookmarks = bookmarks.clone();
             async move {
                 let result = tokio::time::timeout(Duration::from_secs(12), async {
                     let (_, mut recv) = node
@@ -176,6 +182,9 @@ impl Node {
                             peer.address.clone(),
                             Request::Snapshot {
                                 progress: updates,
+                                overrides,
+                                shelves,
+                                bookmarks,
                                 address: Some(node.0.endpoint.addr()),
                             },
                         )
@@ -200,6 +209,9 @@ impl Node {
                             );
                             node.remember_address(&peer.device.id, address)?;
                             node.0.store.merge_progress(&snapshot.progress)?;
+                            node.0.store.merge_overrides(&snapshot.overrides)?;
+                            node.0.store.merge_shelves(&snapshot.shelves)?;
+                            node.0.store.merge_bookmarks(&snapshot.bookmarks)?;
                             node.0.store.put("snapshot", &peer.device.id, &snapshot)?;
                             Ok(())
                         }
@@ -213,12 +225,19 @@ impl Node {
             }
         }))
         .buffer_unordered(8);
+        let mut any_ok = false;
         while let Some((id, result)) = pending.next().await {
+            if result.is_ok() {
+                any_ok = true;
+            }
             self.0
                 .statuses
                 .lock()
                 .unwrap()
                 .insert(id, result.err().map(|e| e.to_string()));
+        }
+        if any_ok {
+            self.notify_change("library");
         }
         Ok(())
     }
@@ -345,17 +364,42 @@ impl Node {
                 let result = self.apply_podcast_command(command).await?;
                 wire::write_json(send, &Response::Podcast { result }).await?;
             }
-            Request::Snapshot { progress, address } => {
+            Request::Snapshot {
+                progress,
+                overrides,
+                shelves,
+                bookmarks,
+                address,
+            } => {
                 self.remember_address(&remote, address)?;
                 self.0.store.merge_progress(&progress)?;
+                self.0.store.merge_overrides(&overrides)?;
+                self.0.store.merge_shelves(&shelves)?;
+                self.0.store.merge_bookmarks(&bookmarks)?;
+                self.notify_change("library");
                 wire::write_json(
                     send,
                     &Response::Snapshot {
-                        snapshot: self.snapshot()?,
+                        snapshot: Box::new(self.snapshot()?),
                         address: Some(self.0.endpoint.addr()),
                     },
                 )
                 .await?;
+            }
+            Request::Artwork { id } => {
+                ensure!(valid_id(&id), "invalid media ID");
+                let bytes = self
+                    .read_local_artwork(&id)
+                    .await?
+                    .context("artwork not found on this device")?;
+                wire::write_json(
+                    send,
+                    &Response::Artwork {
+                        length: bytes.len() as u64,
+                    },
+                )
+                .await?;
+                send.write_all(&bytes).await?;
             }
             Request::Media { id, offset, length } => {
                 ensure!(valid_id(&id), "invalid media ID");

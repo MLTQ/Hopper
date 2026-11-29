@@ -30,6 +30,20 @@ Origin must match the node origin. JSON uses snake_case. No peer receives this c
 | GET | /api/podcasts/agent | Local processing mode, endpoint/model/argv, key presence; never the key |
 | POST | /api/podcasts/agent | Local-only `{mode,endpoint,model,command,api_key?}`; no peer forwarding |
 | POST | /api/queue | `{items:[media IDs],current:ID or null}`; persist per-device queue |
+| POST | /api/queue/fill | `{minutes,kind?,shelf_id?,unplayed_only?,include_podcasts?}`; auto-pack queue to fit window |
+| POST / DELETE | /api/media/:id/override | Save or clear non-destructive metadata overrides (title, creator, album, series, kind, tags, archived) |
+| POST / DELETE | /api/shelves, /api/shelves/:id | Create/update or soft-delete synced shelves; `/api/shelves/:id/items/:item_id` manages membership |
+| POST / DELETE | /api/bookmarks, /api/bookmarks/:id | Save or soft-delete timestamped bookmarks with notes and transcript quotes |
+| GET / POST | /api/prefs | Read or save per-device playback preferences (per-kind and per-show rates) |
+| POST | /api/search | Ranked SQLite FTS5 search across metadata, chapters, bookmarks, and transcripts with optional `spoiler_safe` guard |
+| GET | /api/transcript/:id | Timestamped transcript cues for a local original or cleaned media item |
+| GET | /api/podcasts/jobs/:id/analysis | Full segment decisions, confidence, reasons, and timeline for interactive Edit desk inspection |
+| POST | /api/podcasts/jobs/:id/rerender | Locally re-render a cached job analysis with excluded segment indices, fade, or promo toggles (zero LLM calls) |
+
+Scoped grant routes (no bearer header required; use tokens returned by `/api/library`):
+- `GET /artwork/:id?grant=<artwork_token>` — serves cached/lazily extracted embedded JPEG cover art (local or fetched from a paired peer over Iroh).
+- `GET /events?grant=<events_token>` — Server-Sent Events stream emitting `change` notifications on library, queue, progress, and job updates.
+- `GET /feeds/:show_id.xml?grant=<feed_token>` — private RSS 2.0 XML feed pointing to cleaned (or downloaded) local media via scoped playback grants.
 
 `GET/HEAD /media/:id?grant=…` accepts one item-specific playback grant, never the control secret.
 Byte-range requests support open, closed and suffix ranges, with proper 206/416/Content-Range.

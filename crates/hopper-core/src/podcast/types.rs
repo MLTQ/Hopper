@@ -128,6 +128,10 @@ pub struct Job {
     pub cleaned_chapter_document: Option<serde_json::Value>,
     pub cleaned_transcript: Vec<Cue>,
     pub cleaned_soundbites: Vec<Soundbite>,
+    #[serde(default)]
+    pub excluded_segments: Vec<usize>,
+    #[serde(default)]
+    pub has_analysis: bool,
 }
 impl Job {
     pub fn active(&self) -> bool {
@@ -229,6 +233,7 @@ impl Catalogue {
             episode.chapters.clear(); // Playable media carries its mapped chapter list.
         }
         for job in &mut self.jobs {
+            job.has_analysis = job.analysis.is_some();
             job.analysis = None;
             job.timeline.clear();
             job.cleaned_chapter_document = None;

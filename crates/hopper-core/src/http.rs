@@ -6,12 +6,16 @@ use axum::{
     extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
     routing::{delete, get, post},
 };
+use futures_util::stream::Stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{convert::Infallible, path::PathBuf, time::Duration};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
@@ -66,10 +70,31 @@ pub(crate) async fn serve(node: Node) -> Result<u16> {
         .route("/add-podcasts", post(add_podcasts))
         .route("/deliveries/:id/retry", post(retry_delivery))
         .route("/podcasts/agent", get(agent_status).post(agent_config))
+        .route(
+            "/media/:id/override",
+            post(set_media_override).delete(clear_media_override),
+        )
+        .route("/shelves", post(save_shelf))
+        .route("/shelves/:id", delete(delete_shelf))
+        .route(
+            "/shelves/:id/items/:item_id",
+            post(add_shelf_item).delete(remove_shelf_item),
+        )
+        .route("/bookmarks", post(add_bookmark))
+        .route("/bookmarks/:id", delete(delete_bookmark))
+        .route("/prefs", get(get_prefs).post(set_prefs))
+        .route("/search", post(search_library))
+        .route("/queue/fill", post(fill_queue))
+        .route("/transcript/:id", get(get_transcript))
+        .route("/podcasts/jobs/:id/analysis", get(job_analysis))
+        .route("/podcasts/jobs/:id/rerender", post(rerender_job))
         .layer(middleware::from_fn_with_state(node.clone(), authenticate));
     let app = Router::new()
         .nest("/api", api)
         .route("/media/:id", get(media))
+        .route("/artwork/:id", get(artwork))
+        .route("/events", get(events_stream))
+        .route("/feeds/:id", get(cleaned_feed))
         .route(
             "/",
             get(|| async {
@@ -202,6 +227,24 @@ pub(crate) async fn serve(node: Node) -> Result<u16> {
                 asset(
                     "text/javascript; charset=utf-8",
                     include_str!("../../../ui/podcasts.js"),
+                )
+            }),
+        )
+        .route(
+            "/curation.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("../../../ui/curation.js"),
+                )
+            }),
+        )
+        .route(
+            "/transcript.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_str!("../../../ui/transcript.js"),
                 )
             }),
         )
@@ -654,4 +697,175 @@ async fn media(
         );
     }
     response.body(body).unwrap()
+}
+
+async fn set_media_override(
+    State(node): State<Node>,
+    Path(id): Path<String>,
+    Json(input): Json<crate::curation::OverrideInput>,
+) -> Api<MediaOverride> {
+    Ok(Json(node.set_media_override(&id, input)?))
+}
+
+async fn clear_media_override(State(node): State<Node>, Path(id): Path<String>) -> Api<Value> {
+    node.clear_media_override(&id)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn save_shelf(
+    State(node): State<Node>,
+    Json(input): Json<crate::curation::ShelfInput>,
+) -> Api<Shelf> {
+    Ok(Json(node.save_shelf(input)?))
+}
+
+async fn delete_shelf(State(node): State<Node>, Path(id): Path<String>) -> Api<Value> {
+    node.delete_shelf(&id)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn add_shelf_item(
+    State(node): State<Node>,
+    Path((id, item_id)): Path<(String, String)>,
+) -> Api<Shelf> {
+    Ok(Json(node.update_shelf_item(&id, &item_id, true)?))
+}
+
+async fn remove_shelf_item(
+    State(node): State<Node>,
+    Path((id, item_id)): Path<(String, String)>,
+) -> Api<Shelf> {
+    Ok(Json(node.update_shelf_item(&id, &item_id, false)?))
+}
+
+async fn add_bookmark(
+    State(node): State<Node>,
+    Json(input): Json<crate::curation::BookmarkInput>,
+) -> Api<Bookmark> {
+    Ok(Json(node.add_bookmark(input)?))
+}
+
+async fn delete_bookmark(State(node): State<Node>, Path(id): Path<String>) -> Api<Value> {
+    node.delete_bookmark(&id)?;
+    Ok(Json(json!({"ok": true})))
+}
+
+async fn get_prefs(State(node): State<Node>) -> Api<PlaybackPrefs> {
+    Ok(Json(node.playback_prefs()?))
+}
+
+async fn set_prefs(
+    State(node): State<Node>,
+    Json(input): Json<PlaybackPrefs>,
+) -> Api<PlaybackPrefs> {
+    Ok(Json(node.set_playback_prefs(input)?))
+}
+
+async fn search_library(
+    State(node): State<Node>,
+    Json(input): Json<crate::search::SearchQuery>,
+) -> Api<crate::search::SearchResponse> {
+    Ok(Json(node.search(input)?))
+}
+
+async fn fill_queue(
+    State(node): State<Node>,
+    Json(input): Json<crate::curation::FillQueueInput>,
+) -> Api<crate::curation::FillQueueResult> {
+    Ok(Json(node.fill_queue(input)?))
+}
+
+async fn get_transcript(
+    State(node): State<Node>,
+    Path(id): Path<String>,
+) -> Api<Vec<crate::podcast::Cue>> {
+    Ok(Json(node.transcript_for_item(&id)?))
+}
+
+async fn job_analysis(
+    State(node): State<Node>,
+    Path(id): Path<String>,
+) -> Api<crate::podcast::edit_desk::JobAnalysisView> {
+    Ok(Json(node.job_analysis(&id)?))
+}
+
+async fn rerender_job(
+    State(node): State<Node>,
+    Path(id): Path<String>,
+    Json(input): Json<crate::podcast::edit_desk::RerenderInput>,
+) -> Api<crate::podcast::edit_desk::JobAnalysisView> {
+    Ok(Json(node.rerender_job(&id, input).await?))
+}
+
+async fn artwork(
+    State(node): State<Node>,
+    Path(id): Path<String>,
+    Query(q): Query<Grant>,
+) -> Response {
+    if q.grant != node.0.artwork_token || !valid_id(&id) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match node.read_artwork(&id).await {
+        Ok(Some(bytes)) => (
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "private, max-age=86400"),
+                (header::REFERRER_POLICY, "no-referrer"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::BAD_REQUEST.into_response(),
+    }
+}
+
+async fn events_stream(
+    State(node): State<Node>,
+    Query(q): Query<Grant>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, StatusCode> {
+    if q.grant != node.0.events_token {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let rx = node.0.events.subscribe();
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        match rx.recv().await {
+            Ok(topic) => Some((Ok(Event::default().event("change").data(topic)), rx)),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Some((Ok(Event::default().event("change").data("library")), rx))
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => None,
+        }
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(25))))
+}
+
+async fn cleaned_feed(
+    State(node): State<Node>,
+    Path(raw_id): Path<String>,
+    Query(q): Query<Grant>,
+    headers: HeaderMap,
+) -> Response {
+    if q.grant != node.0.feed_token {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let show_id = raw_id.strip_suffix(".xml").unwrap_or(&raw_id);
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("127.0.0.1");
+    let base_url = format!("http://{host}");
+    match node.cleaned_rss(show_id, &base_url) {
+        Ok(xml) => (
+            [
+                (header::CONTENT_TYPE, "application/rss+xml; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            xml,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }

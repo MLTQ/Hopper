@@ -1,3 +1,5 @@
+pub mod artwork;
+pub mod curation;
 mod delivery_worker;
 mod ffi;
 pub mod folders;
@@ -12,6 +14,7 @@ mod peer;
 mod peer_address;
 mod playback_cache;
 pub mod podcast;
+pub mod search;
 mod store;
 mod wire;
 
@@ -87,6 +90,11 @@ struct Inner {
     device: Device,
     dir: PathBuf,
     token: String,
+    artwork_token: String,
+    events_token: String,
+    feed_token: String,
+    events: tokio::sync::broadcast::Sender<&'static str>,
+    search_dirty: std::sync::atomic::AtomicBool,
     invites: Mutex<HashMap<String, Instant>>,
     grants: Mutex<HashMap<String, (String, Instant)>>,
     statuses: Mutex<HashMap<String, Option<String>>>,
@@ -167,6 +175,7 @@ impl Node {
         };
         let store = Store::open(&config.data_dir.join("library.sqlite"))?;
         let folders = folders::SharedFolders::open(&store)?;
+        let (events, _) = tokio::sync::broadcast::channel(64);
         let node = Self(Arc::new(Inner {
             store,
             folders,
@@ -174,6 +183,11 @@ impl Node {
             device: device.clone(),
             dir: config.data_dir,
             token: random_secret(),
+            artwork_token: random_secret(),
+            events_token: random_secret(),
+            feed_token: random_secret(),
+            events,
+            search_dirty: std::sync::atomic::AtomicBool::new(true),
             invites: Mutex::new(HashMap::new()),
             grants: Mutex::new(HashMap::new()),
             statuses: Mutex::new(HashMap::new()),
@@ -225,6 +239,13 @@ impl Node {
         self.0.endpoint.close().await;
     }
 
+    pub(crate) fn notify_change(&self, topic: &'static str) {
+        self.0
+            .search_dirty
+            .store(true, std::sync::atomic::Ordering::Release);
+        let _ = self.0.events.send(topic);
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot> {
         let items = self
             .local_files()?
@@ -237,6 +258,9 @@ impl Node {
             items,
             progress: self.0.store.all("progress")?,
             podcasts: self.podcast_catalogue()?.for_sharing(),
+            overrides: self.0.store.all("media_override")?,
+            shelves: self.0.store.all("shelf")?,
+            bookmarks: self.0.store.all("bookmark")?,
         })
     }
 
@@ -250,8 +274,11 @@ impl Node {
             agent_available: podcasts.agent_available,
         });
         let mut items = BTreeMap::<String, LibraryItem>::new();
-        for local in self.local_files()? {
+        for mut local in self.local_files()? {
             let online = import::available(&local);
+            if !local.media.has_artwork && self.has_cached_artwork(&local.media.id) {
+                local.media.has_artwork = true;
+            }
             let source = Source {
                 device_id: self.0.device.id.clone(),
                 name: self.0.device.name.clone(),
@@ -265,6 +292,12 @@ impl Node {
                     media: local.media,
                     sources: vec![source],
                     progress: None,
+                    tags: vec![],
+                    series: String::new(),
+                    archived: false,
+                    has_override: false,
+                    bookmark_count: 0,
+                    has_transcript: false,
                 },
             );
         }
@@ -300,12 +333,21 @@ impl Node {
                             if item.media.folder.is_empty() {
                                 item.media.folder.clone_from(&media.folder);
                             }
+                            if media.has_artwork {
+                                item.media.has_artwork = true;
+                            }
                         })
                         .or_insert_with(|| LibraryItem {
                             automatic_download: false,
                             media,
                             sources: vec![],
                             progress: None,
+                            tags: vec![],
+                            series: String::new(),
+                            archived: false,
+                            has_override: false,
+                            bookmark_count: 0,
+                            has_transcript: false,
                         })
                         .sources
                         .push(source);
@@ -317,6 +359,94 @@ impl Node {
                 item.progress = Some(p);
             }
         }
+        for ov in self.0.store.all::<MediaOverride>("media_override")? {
+            if let Some(item) = items.get_mut(&ov.item_id) {
+                let mut touched = false;
+                if let Some(t) = ov.title {
+                    item.media.title = t;
+                    touched = true;
+                }
+                if let Some(c) = ov.creator {
+                    item.media.creator = c;
+                    touched = true;
+                }
+                if let Some(a) = ov.album {
+                    item.media.album = a;
+                    touched = true;
+                }
+                if let Some(s) = ov.series {
+                    item.series = s;
+                    touched = true;
+                }
+                if let Some(k) = ov.kind {
+                    item.media.kind = k;
+                    touched = true;
+                }
+                if !ov.tags.is_empty() {
+                    item.tags = ov.tags;
+                    touched = true;
+                }
+                if ov.archived {
+                    item.archived = true;
+                    touched = true;
+                }
+                item.has_override = touched;
+            }
+        }
+        let mut bookmarks: Vec<Bookmark> = self
+            .0
+            .store
+            .all::<Bookmark>("bookmark")?
+            .into_iter()
+            .filter(|b| !b.deleted)
+            .collect();
+        bookmarks.sort_by_key(|b| std::cmp::Reverse(b.created_at));
+        for bm in &bookmarks {
+            if let Some(item) = items.get_mut(&bm.item_id) {
+                item.bookmark_count += 1;
+            }
+        }
+        // Mark items that have local transcripts available.
+        for ep in self
+            .0
+            .store
+            .all::<podcast::Episode>("podcast_episode")
+            .unwrap_or_default()
+        {
+            if !ep.transcript.is_empty() {
+                if let Some(id) = &ep.original_id
+                    && let Some(item) = items.get_mut(id)
+                {
+                    item.has_transcript = true;
+                }
+                if let Some(id) = &ep.cleaned_id
+                    && let Some(item) = items.get_mut(id)
+                {
+                    item.has_transcript = true;
+                }
+            }
+        }
+        for job in self
+            .0
+            .store
+            .all::<podcast::Job>("podcast_job")
+            .unwrap_or_default()
+        {
+            if !job.cleaned_transcript.is_empty()
+                && let Some(id) = &job.output_id
+                && let Some(item) = items.get_mut(id)
+            {
+                item.has_transcript = true;
+            }
+        }
+        let mut shelves: Vec<Shelf> = self
+            .0
+            .store
+            .all::<Shelf>("shelf")?
+            .into_iter()
+            .filter(|s| !s.deleted)
+            .collect();
+        shelves.sort_by_key(|a| a.name.to_lowercase());
         let mut items: Vec<_> = items.into_values().collect();
         items.sort_by(|a, b| {
             a.media.folder.cmp(&b.media.folder).then(
@@ -334,6 +464,12 @@ impl Node {
             podcasts,
             items,
             queue: self.0.store.get("queue", "current")?.unwrap_or_default(),
+            shelves,
+            bookmarks,
+            prefs: self.playback_prefs()?,
+            artwork_token: self.0.artwork_token.clone(),
+            events_token: self.0.events_token.clone(),
+            feed_token: self.0.feed_token.clone(),
             peers: peers
                 .into_iter()
                 .map(|p| PeerStatus {
@@ -356,6 +492,7 @@ impl Node {
                 "Imported locally, but could not queue for Home: {error}"
             ));
         }
+        self.notify_change("library");
         Ok(report)
     }
 
@@ -371,7 +508,9 @@ impl Node {
                 .is_none_or(|id| queue.items.contains(id)),
             "current item must be in queue"
         );
-        self.0.store.put("queue", "current", &queue)
+        self.0.store.put("queue", "current", &queue)?;
+        self.notify_change("queue");
+        Ok(())
     }
 
     pub fn set_progress(
@@ -388,6 +527,7 @@ impl Node {
         if completed {
             self.prune_playback_copy(id, now())?;
         }
+        self.notify_change("progress");
         Ok(progress)
     }
 }

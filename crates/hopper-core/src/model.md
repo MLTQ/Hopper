@@ -17,3 +17,5 @@ Local Library adds home and deliveries; ImportReport adds item_ids. These do not
 Chapter artwork URLs and hidden cues are optional on the wire so old persisted media and peers still decode.
 
 The local LibraryItem automatic_download flag describes the selected local copy. Peer snapshots contain ordinary media metadata.
+
+Optional curation records (`MediaOverride`, `Shelf`, `Bookmark`) use the same `(Lamport revision, device ID)` convergence rules as `Progress` and sync inside `Snapshot` with `#[serde(default)]` for backwards compatibility. `PlaybackPrefs` stores per-device playback speed defaults (by media kind or podcast show). `Library` also carries per-run scoped capability tokens (`artwork_token`, `events_token`, `feed_token`) for local artwork, SSE updates, and private cleaned RSS export.

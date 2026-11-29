@@ -23,3 +23,5 @@ The Add and Folders screens open the shared-folder manager. The Pair a device di
 Folders refreshes the added-folder list on entry and library reload. If a selected logical folder disappears, the collection returns to All folders.
 
 Native Copy a folder requests a directory picker and a managed copy. The Folders view persists the current path, shows immediate children and pages long lists. Large new libraries initially open in Folders.
+
+Desktop organization views add a unified Inbox, custom Shelves, Bookmarks, Smart Filter chips, sorting, optional Series/Book grouping, non-destructive metadata editing (`curation.js`), FTS5 deep search with a spoiler-safe guard, a synced transcript drawer (`transcript.js`), drag-to-reorder Up Next queue with Fill My Time packing, keyboard shortcuts, and live Server-Sent Event updates (replacing full 15-second polling).

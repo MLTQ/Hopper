@@ -22,6 +22,7 @@ struct PodcastEpisode: Decodable, Identifiable {
 struct PodcastJob: Decodable, Identifiable {
     let id: String; let episodeId: String; let showId: String; let state: String; let message: String
     let createdAt: UInt64; let removedSeconds: Double
+    var hasAnalysis: Bool? = nil
     var active: Bool { ["queued", "downloading", "analysing", "rendering", "waiting_for_agent"].contains(state) }
 }
 struct PodcastHost: Decodable, Identifiable {

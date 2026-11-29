@@ -1,4 +1,4 @@
-use crate::model::{Device, Progress, Snapshot};
+use crate::model::{Bookmark, Device, MediaOverride, Progress, Shelf, Snapshot};
 use anyhow::{Result, bail};
 use iroh::EndpointAddr;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -29,11 +29,20 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         address: Option<EndpointAddr>,
         progress: Vec<Progress>,
+        #[serde(default)]
+        overrides: Vec<MediaOverride>,
+        #[serde(default)]
+        shelves: Vec<Shelf>,
+        #[serde(default)]
+        bookmarks: Vec<Bookmark>,
     },
     Media {
         id: String,
         offset: u64,
         length: u64,
+    },
+    Artwork {
+        id: String,
     },
 }
 
@@ -56,10 +65,13 @@ pub enum Response {
     Snapshot {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         address: Option<EndpointAddr>,
-        snapshot: Snapshot,
+        snapshot: Box<Snapshot>,
     },
     Media {
         total: u64,
+        length: u64,
+    },
+    Artwork {
         length: u64,
     },
     Error {

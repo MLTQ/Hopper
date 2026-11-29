@@ -18,6 +18,13 @@ struct MediaItem: Decodable, Identifiable {
     let bytes: UInt64; let duration: Double?; let chapters: [Chapter]
     let sources: [Source]; let progress: MediaProgress?
     let automaticDownload: Bool?
+    var hasArtwork: Bool? = nil
+    var addedAt: UInt64? = nil
+    var tags: [String]? = nil
+    var series: String? = nil
+    var archived: Bool? = nil
+    var bookmarkCount: Int? = nil
+    var hasTranscript: Bool? = nil
     var canKeep: Bool { !isLocal || automaticDownload == true }
     var isLocal: Bool { sources.contains { $0.local && $0.online } }
     var subtitle: String { !creator.isEmpty ? creator : !folder.isEmpty ? folder : filename }

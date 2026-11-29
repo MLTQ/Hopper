@@ -110,6 +110,8 @@ pub fn inspect(path: &Path, filename: &str, folder: &str, managed: bool) -> Resu
         bytes: before.len(),
         duration: None,
         chapters: vec![],
+        has_artwork: false,
+        added_at: crate::model::now(),
     };
     read_metadata(&path, &mut media);
     Ok(LocalMedia {
@@ -131,6 +133,7 @@ fn read_metadata(path: &Path, media: &mut Media) {
             "file,pipe",
             "-show_format",
             "-show_chapters",
+            "-show_streams",
             "-print_format",
             "json",
         ])
@@ -143,6 +146,17 @@ fn read_metadata(path: &Path, media: &mut Media) {
     let Ok(v) = serde_json::from_slice::<Value>(&output.stdout) else {
         return;
     };
+    if let Some(streams) = v["streams"].as_array() {
+        media.has_artwork = streams.iter().any(|s| {
+            s["disposition"]["attached_pic"].as_i64() == Some(1)
+                || (media.kind != "video"
+                    && s["codec_type"].as_str() == Some("video")
+                    && matches!(
+                        s["codec_name"].as_str(),
+                        Some("mjpeg" | "png" | "bmp" | "webp" | "gif")
+                    ))
+        });
+    }
     let f = &v["format"];
     media.duration = f["duration"]
         .as_str()

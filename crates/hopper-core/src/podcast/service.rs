@@ -346,6 +346,8 @@ impl Node {
             cleaned_chapter_document: None,
             cleaned_transcript: vec![],
             cleaned_soundbites: vec![],
+            excluded_segments: vec![],
+            has_analysis: false,
         };
         self.0.store.put("podcast_job", &id, &job)?;
         Ok(id)
