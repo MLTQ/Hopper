@@ -779,7 +779,34 @@ async fn get_transcript(
     State(node): State<Node>,
     Path(id): Path<String>,
 ) -> Api<Vec<crate::podcast::Cue>> {
-    Ok(Json(node.transcript_for_item(&id)?))
+    let cues = node.transcript_for_item(&id)?;
+    if !cues.is_empty() {
+        return Ok(Json(cues));
+    }
+    let episode = node.library()?.podcasts.episodes.into_iter().find(|e| {
+        e.original_id.as_deref() == Some(id.as_str())
+            && (e.cleaned_id.is_none() || e.cleaned_id == e.original_id)
+    });
+    let Some(url) = episode.and_then(|e| e.transcript_url) else {
+        return Ok(Json(vec![]));
+    };
+    let key = blake3::hash(format!("{id}\0{url}").as_bytes())
+        .to_hex()
+        .to_string();
+    if let Some(saved) = node.0.store.get("original_transcript", &key)? {
+        return Ok(Json(saved));
+    }
+    let Ok((_, bytes)) = crate::podcast::fetch::document(&url).await else {
+        return Ok(Json(vec![]));
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(Json(vec![]));
+    };
+    let Ok(parsed) = crate::podcast::feed::transcript(&text) else {
+        return Ok(Json(vec![]));
+    };
+    node.0.store.put("original_transcript", &key, &parsed)?;
+    Ok(Json(parsed))
 }
 
 async fn job_analysis(

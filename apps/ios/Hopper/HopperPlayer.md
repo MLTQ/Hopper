@@ -18,3 +18,5 @@ Native AVQueuePlayer session, remote commands, background queue advancement and 
 Folder playback replaces the queue with the selected subtree and can start at a particular episode. Artwork follows playback, seeks and item changes through PlaybackArtwork.
 
 Only a current remote item triggers a full download. Upcoming items prepare lightweight URLs. A failed stream can resume from its verified copy while preserving pause intent and queue order.
+
+Supports explicit timestamp jump (`play(_:at:)`), Play Next queue insertion (`playNext`), full queue clearing (`clearQueue`), per-show and per-kind remembered playback rates (`preferredRate`, `rememberRate`), sleep timers (15–60 minutes, end of chapter, end of item), and live synced transcript loading (`transcriptCues`, `currentCue`).

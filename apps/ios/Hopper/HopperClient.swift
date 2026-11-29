@@ -22,6 +22,14 @@ final class HopperClient: ObservableObject {
         guard let episode else { return [] }
         return [episode.artworkUrl, showsById[episode.showId]?.artworkUrl].compactMap { $0 }
     }
+    func artworkURL(for item: MediaItem) -> String? {
+        guard item.hasArtwork == true, let hello, let token = library.artworkToken, !token.isEmpty else { return nil }
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        return "http://127.0.0.1:\(hello.port)/artwork/\(item.id)?grant=\(encoded)"
+    }
+    func coverURLs(for item: MediaItem) -> [String] {
+        coverURLs(for: episodesByMedia[item.id]) + [artworkURL(for: item)].compactMap { $0 }
+    }
     @Published var ready = false
     @Published var error: String?
     @Published var working = false
@@ -30,6 +38,7 @@ final class HopperClient: ObservableObject {
     var shareNoticeShown = false
     private var starting = false
     private var polling: Task<Void, Never>?
+    private var eventsTask: Task<Void, Never>?
     let decoder: JSONDecoder = { let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase; return d }()
     let encoder: JSONEncoder = { let e = JSONEncoder(); e.keyEncodingStrategy = .convertToSnakeCase; return e }()
 
@@ -51,6 +60,7 @@ final class HopperClient: ObservableObject {
             hello = try decoder.decode(Hello.self, from: data)
             ready = true
             await refresh()
+            connectEvents()
             await drainShareInbox()
             polling = Task { [weak self] in
                 while !Task.isCancelled {
@@ -59,6 +69,28 @@ final class HopperClient: ObservableObject {
                 }
             }
         } catch { self.error = error.localizedDescription; starting = false }
+    }
+
+    private func connectEvents() {
+        guard eventsTask == nil, let hello, let token = library.eventsToken, !token.isEmpty else { return }
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? token
+        guard let url = URL(string: "http://127.0.0.1:\(hello.port)/events?grant=\(encoded)") else { return }
+        eventsTask = Task { [weak self] in
+            defer { self?.eventsTask = nil }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 3600
+            guard let (bytes, response) = try? await URLSession.shared.bytes(for: req),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            do {
+                for try await line in bytes.lines {
+                    if Task.isCancelled { break }
+                    if line.hasPrefix("event: change") {
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                        await self?.refresh()
+                    }
+                }
+            } catch {}
+        }
     }
 
     func request<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil) async throws -> T {
@@ -78,8 +110,10 @@ final class HopperClient: ObservableObject {
     }
     func refresh(sync: Bool = false) async {
         guard ready else { return }
-        do { library = sync ? try await post("refresh", EmptyBody()) : try await request("library") }
-        catch { self.error = error.localizedDescription }
+        do {
+            library = sync ? try await post("refresh", EmptyBody()) : try await request("library")
+            connectEvents()
+        } catch { self.error = error.localizedDescription }
     }
     func mediaURL(_ id: String) async throws -> URL {
         let location: PlaybackLocation = try await post("native-play/\(id)", EmptyBody())
@@ -125,6 +159,82 @@ final class HopperClient: ObservableObject {
             if let message = report.errors.first { error = message }
             await refresh()
         } catch { self.error = error.localizedDescription }
+    }
+
+    struct AnySuccess: Decodable {}
+
+    func saveOverride(_ itemId: String, _ body: MediaOverrideBody) async throws {
+        let _: AnySuccess = try await post("media/\(itemId)/override", body)
+        await refresh()
+    }
+    func clearOverride(_ itemId: String) async throws {
+        let _: Ack = try await request("media/\(itemId)/override", method: "DELETE")
+        await refresh()
+    }
+    func setCompleted(_ item: MediaItem, completed: Bool) async {
+        do {
+            let pos = completed ? (item.duration ?? item.progress?.position ?? 0) : 0
+            let _: AnySuccess = try await post("progress", ProgressBody(itemId: item.id, position: pos, duration: item.duration, completed: completed))
+            await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func saveShelf(_ body: ShelfBody) async throws -> Shelf {
+        let shelf: Shelf = try await post("shelves", body)
+        await refresh()
+        return shelf
+    }
+    func deleteShelf(_ id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: Ack = try await request("shelves/\(encoded)", method: "DELETE")
+        await refresh()
+    }
+    func setShelfItem(shelfId: String, itemId: String, member: Bool) async throws {
+        let encoded = shelfId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? shelfId
+        if member {
+            let _: Shelf = try await post("shelves/\(encoded)/items/\(itemId)", EmptyBody())
+        } else {
+            let _: Shelf = try await request("shelves/\(encoded)/items/\(itemId)", method: "DELETE")
+        }
+    }
+    func addBookmark(_ body: BookmarkBody) async throws -> Bookmark {
+        let bm: Bookmark = try await post("bookmarks", body)
+        await refresh()
+        return bm
+    }
+    func deleteBookmark(_ id: String) async {
+        do {
+            let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+            let _: Ack = try await request("bookmarks/\(encoded)", method: "DELETE")
+            await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func savePrefs(_ prefs: PlaybackPrefs) async {
+        do {
+            let _: PlaybackPrefs = try await post("prefs", prefs)
+            await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func search(_ body: SearchQueryBody) async -> SearchResponse? {
+        try? await post("search", body)
+    }
+    func fillQueue(_ body: FillQueueBody) async throws -> FillQueueResult {
+        let res: FillQueueResult = try await post("queue/fill", body)
+        await refresh()
+        return res
+    }
+    func transcript(for itemId: String) async -> [TranscriptCue] {
+        (try? await request("transcript/\(itemId)")) ?? []
+    }
+    func jobAnalysis(_ jobId: String) async throws -> JobAnalysisView {
+        let encoded = jobId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? jobId
+        return try await request("podcasts/jobs/\(encoded)/analysis")
+    }
+    func rerenderJob(_ jobId: String, _ body: RerenderBody) async throws -> JobAnalysisView {
+        working = true; defer { working = false }
+        let encoded = jobId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? jobId
+        let view: JobAnalysisView = try await post("podcasts/jobs/\(encoded)/rerender", body)
+        await refresh()
+        return view
     }
     private func failureError(_ message: String) -> Error { NSError(domain: "Hopper", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
 }

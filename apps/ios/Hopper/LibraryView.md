@@ -15,4 +15,6 @@ The empty library offers a pairing scan. The folder menu beside Play all filters
 
 Library opens at the folder root. NavigationStack pushes one level per tap. FolderContents keeps sibling shows out of the branch queue. Podcast media uses available publisher artwork.
 
-Media detail keeps the explicit Keep action available for temporary playback downloads.
+Media detail keeps the explicit Keep action available for temporary playback downloads, and includes Play Next, Edit Details, Mark Finished/Unplayed, and Bookmarks sections.
+
+LibraryView also exposes the unified Inbox, Bookmarks gallery, synced custom Shelves, Smart Filter chips (All, Unplayed, In progress, On this device, Quick < 25m, Finished, Archived), sorting options, Series/Book grouping, the "Right where you left off" hero card, FTS5 deep search with a spoiler-safe guard, and embedded media artwork via `/artwork/:id?grant=`.

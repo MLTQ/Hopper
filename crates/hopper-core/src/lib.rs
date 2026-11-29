@@ -406,7 +406,16 @@ impl Node {
                 item.bookmark_count += 1;
             }
         }
-        // Mark items that have local transcripts available.
+        // Mark items that have local or publisher transcripts available.
+        for ep in &podcasts.episodes {
+            if ep.transcript_url.is_some()
+                && let Some(id) = &ep.original_id
+                && ep.cleaned_id.as_deref() != Some(id.as_str())
+                && let Some(item) = items.get_mut(id)
+            {
+                item.has_transcript = true;
+            }
+        }
         for ep in self
             .0
             .store

@@ -26,13 +26,19 @@ final class PodcastArtworkStore {
                 if let cached = disk.cachedResponse(for: source),
                    let date = cached.userInfo?["cachedAt"] as? Date, Date().timeIntervalSince(date) < 86400,
                    let image = Self.thumbnail(cached.data) { return image }
-                guard let endpoint = URL(string: "http://127.0.0.1:\(hello.port)/api/podcasts/artwork") else { return nil }
-                var request = URLRequest(url: endpoint)
-                request.httpMethod = "POST"
-                request.setValue("Bearer " + hello.token, forHTTPHeaderField: "Authorization")
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try? JSONEncoder().encode(["url": key])
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                let fetched: (Data, URLResponse)?
+                if url.host == "127.0.0.1" {
+                    fetched = try? await URLSession.shared.data(from: url)
+                } else {
+                    guard let endpoint = URL(string: "http://127.0.0.1:\(hello.port)/api/podcasts/artwork") else { return nil }
+                    var request = URLRequest(url: endpoint)
+                    request.httpMethod = "POST"
+                    request.setValue("Bearer " + hello.token, forHTTPHeaderField: "Authorization")
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try? JSONEncoder().encode(["url": key])
+                    fetched = try? await URLSession.shared.data(for: request)
+                }
+                guard let (data, response) = fetched,
                       (response as? HTTPURLResponse)?.statusCode == 200, let image = Self.thumbnail(data) else {
                     return disk.cachedResponse(for: source).flatMap { Self.thumbnail($0.data) }
                 }

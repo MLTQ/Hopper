@@ -15,4 +15,4 @@ Podcasts opens on subscriptions. Import activity lives in Devices. Show and epis
 
 The magnifying glass opens directory browsing. An episode’s Cut ads action opens its own settings sheet.
 
-Per-episode Download queues an owner transfer without starting playback or requiring the phone to stay on the screen. Ready status names the owner. The Cutting room link opens the merged processing queue. Download and cut actions occupy their own row for narrow phone screens.
+Per-episode Download queues an owner transfer without starting playback or requiring the phone to stay on the screen. Ready status names the owner. The Cutting room link opens the merged processing queue. Download and cut actions occupy their own row for narrow phone screens. Locally owned episodes with completed cut analysis also offer an Edit desk button (`EditDeskView`).
