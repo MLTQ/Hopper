@@ -20,7 +20,7 @@ func inboxCount(for library: Library) -> Int {
         }
     }
     for item in library.items {
-        if !episodeIds.contains(item.id) && item.archived != true && item.progress?.completed != true {
+        if !item.isHidden && !episodeIds.contains(item.id) && item.archived != true && item.progress?.completed != true {
             count += 1
         }
     }
@@ -70,7 +70,7 @@ struct InboxSectionView: View {
         }
 
         for item in client.library.items {
-            if episodeMediaIds.contains(item.id) || item.archived == true || item.progress?.completed == true { continue }
+            if item.isHidden || episodeMediaIds.contains(item.id) || item.archived == true || item.progress?.completed == true { continue }
             list.append(InboxEntry(
                 id: "media-\(item.id)",
                 sortAt: Int64(item.addedAt ?? 0),

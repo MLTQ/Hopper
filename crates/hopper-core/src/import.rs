@@ -246,8 +246,8 @@ pub(crate) fn walk_import(
             .max_depth(32)
             .into_iter()
             .filter_entry(|e| {
-                !managed_root.is_some_and(|root| e.path().starts_with(root))
-                    && !(e.depth() > 0 && e.file_name().to_str().is_some_and(is_dotfile_name))
+                let hidden = e.depth() > 0 && e.file_name().to_str().is_some_and(is_dotfile_name);
+                !managed_root.is_some_and(|root| e.path().starts_with(root)) && !hidden
             })
         {
             let entry = match entry {

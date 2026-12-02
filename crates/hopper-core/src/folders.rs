@@ -148,9 +148,9 @@ impl Node {
                 .follow_links(false)
                 .into_iter()
                 .filter_entry(|e| {
-                    !e.path().starts_with(&private)
-                        && !(e.depth() > 0
-                            && e.file_name().to_str().is_some_and(import::is_dotfile_name))
+                    let hidden = e.depth() > 0
+                        && e.file_name().to_str().is_some_and(import::is_dotfile_name);
+                    !e.path().starts_with(&private) && !hidden
                 })
             {
                 let Ok(entry) = entry else {

@@ -217,3 +217,14 @@ Extended the native SwiftUI iOS app (`apps/ios/Hopper`) to match the desktop Neo
 - Added embedded media cover art resolution via `/artwork/:id?grant=`, live Server-Sent Events refresh via `/events?grant=`, publisher transcript fallback for original peer episodes, and the interactive Cutting room Edit desk (`EditDeskView`) with segment timeline inspection, original splice preview, and zero-LLM local re-rendering.
 
 Both embedded iOS Rust targets (`aarch64-apple-ios` and `aarch64-apple-ios-sim`), workspace Clippy with warnings denied, Rust formatting, and the signed iPhone build passed. The signed app bundle was installed on Iris (`00008130-0001342626D0001C`); automatic launch was deferred by the iPhone lock screen, so interactive on-device screen layout and physical tap walkthroughs were not observed during installation.
+
+## Dotfile filtering and file-created sorting on iOS — December 2, 2026
+
+Brought the iOS app (`apps/ios/Hopper`) and its embedded Rust core (`HopperCore.xcframework`) into parity with the desktop dotfile-filtering and file-created sorting update (`39c5fb3` / `46a000d`):
+
+- Rebuilt `HopperCore.xcframework` for `aarch64-apple-ios` and `aarch64-apple-ios-sim` with dotfile/dot-directory exclusion and `file_created_at` extraction/backfill, plus earliest-positive `file_created_at` merging across sources so downloaded copies retain the source file's creation date.
+- Fixed Swift `effectiveCreatedAt` fallback when `file_created_at` is `0` (so `created_desc` falls back to `added_at` and `created_asc` sorts undated items last).
+- Preserved folder hierarchy in Folders view when sorting, exposed the Sort menu directly in the filter bar across all collection views (including Folders and Continue) and in pushed folder toolbars, and displayed formatted creation dates on rows when sorted by file created date (and in item details).
+- Applied `MediaItem.isHidden` dotfile exclusion consistently across Library, Inbox, counts, and the Continue hero card.
+
+All 26 Rust core tests (14 unit, 12 integration), `cargo fmt --check`, workspace Clippy with warnings denied, both embedded iOS Rust targets, the iOS Simulator build, and the signed physical iPhone build passed. The signed app bundle (`app.hopper.player.ios`) was installed on Iris (`00008130-0001342626D0001C`). Launch was deferred by the iPhone lock screen, so interactive on-device UI layout and tap walkthroughs were not observed during installation.

@@ -357,7 +357,10 @@ impl Node {
                             if media.has_artwork {
                                 item.media.has_artwork = true;
                             }
-                            if item.media.file_created_at == 0 && media.file_created_at > 0 {
+                            if media.file_created_at > 0
+                                && (item.media.file_created_at == 0
+                                    || media.file_created_at < item.media.file_created_at)
+                            {
                                 item.media.file_created_at = media.file_created_at;
                             }
                         })

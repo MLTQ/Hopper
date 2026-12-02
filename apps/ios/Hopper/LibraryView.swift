@@ -20,17 +20,24 @@ struct MediaArt: View {
 
 struct MediaRow: View {
     let item: MediaItem
+    var showCreatedDate: Bool = false
     var body: some View {
         let done = item.progress?.completed == true
         let tags = Array((item.tags ?? []).prefix(3))
         let bmCount = item.bookmarkCount ?? 0
+        let subtitleText: String = {
+            if showCreatedDate, let date = mediaShortDate(item.effectiveCreatedAt) {
+                return "\(item.subtitle) · \(date)"
+            }
+            return item.subtitle
+        }()
         HStack(spacing: 13) {
             MediaArt(item: item)
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                     .foregroundColor(done ? HopperTheme.muted : HopperTheme.ink)
                 HStack(spacing: 5) {
-                    Text(item.subtitle).font(.caption).foregroundColor(HopperTheme.muted).lineLimit(1)
+                    Text(subtitleText).font(.caption).foregroundColor(HopperTheme.muted).lineLimit(1)
                     if done {
                         Text("✓ Played").font(.caption2.weight(.semibold)).foregroundColor(HopperTheme.forest)
                     }
@@ -112,16 +119,42 @@ struct LibraryView: View {
         }
     }
 
-    private func isHidden(_ item: MediaItem) -> Bool {
-        item.filename.hasPrefix(".")
-            || item.folder.split(separator: "/").contains { $0.hasPrefix(".") }
+    private var showCreatedDate: Bool {
+        sortBy == "created_desc" || sortBy == "created_asc"
+    }
+
+    private var sortLabel: String {
+        switch sortBy {
+        case "created_desc": return "Created (newest)"
+        case "created_asc": return "Created (oldest)"
+        case "recent": return "Recently added"
+        case "title": return "Title A–Z"
+        case "short": return "Shortest"
+        case "long": return "Longest"
+        case "played": return "Recently played"
+        default: return "Folder & title"
+        }
+    }
+
+    @ViewBuilder
+    private var sortPickerContent: some View {
+        Picker("Sort by", selection: $sortBy) {
+            Text("Folder & title").tag("folder")
+            Text("File created (newest)").tag("created_desc")
+            Text("File created (oldest)").tag("created_asc")
+            Text("Recently added").tag("recent")
+            Text("Title A–Z").tag("title")
+            Text("Shortest first").tag("short")
+            Text("Longest first").tag("long")
+            Text("Recently played").tag("played")
+        }
     }
 
     private var items: [MediaItem] {
         let shelfSet: Set<String>? = activeShelf.map { Set($0.itemIds) }
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = client.library.items.filter { item in
-            if isHidden(item) { return false }
+            if item.isHidden { return false }
             if let shelfSet, !shelfSet.contains(item.id) { return false }
             if filter == "continue" {
                 if item.archived == true || !((item.progress?.position ?? 0) > 0 && item.progress?.completed != true) { return false }
@@ -138,11 +171,12 @@ struct LibraryView: View {
         return filtered.sorted { a, b in
             switch sortBy {
             case "created_desc":
-                let ac = a.fileCreatedAt ?? a.addedAt ?? 0, bc = b.fileCreatedAt ?? b.addedAt ?? 0
+                let ac = a.effectiveCreatedAt, bc = b.effectiveCreatedAt
                 if ac != bc { return ac > bc }
                 return a.title.localizedStandardCompare(b.title) == .orderedAscending
             case "created_asc":
-                let ac = a.fileCreatedAt ?? a.addedAt ?? UInt64.max, bc = b.fileCreatedAt ?? b.addedAt ?? UInt64.max
+                let ac = a.effectiveCreatedAt > 0 ? a.effectiveCreatedAt : UInt64.max
+                let bc = b.effectiveCreatedAt > 0 ? b.effectiveCreatedAt : UInt64.max
                 if ac != bc { return ac < bc }
                 return a.title.localizedStandardCompare(b.title) == .orderedAscending
             case "recent":
@@ -167,7 +201,7 @@ struct LibraryView: View {
     private var resumeItem: MediaItem? {
         guard filter == "all", smartFilter == "all", search.isEmpty else { return nil }
         return client.library.items
-            .filter { $0.archived != true && ($0.progress?.position ?? 0) > 0 && $0.progress?.completed != true }
+            .filter { !$0.isHidden && $0.archived != true && ($0.progress?.position ?? 0) > 0 && $0.progress?.completed != true }
             .max { ($0.progress?.updatedAt ?? 0) < ($1.progress?.updatedAt ?? 0) }
     }
 
@@ -204,7 +238,7 @@ struct LibraryView: View {
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                viewChip("all", label: "All (\(client.library.items.filter { $0.archived != true }.count))", icon: "square.stack")
+                                viewChip("all", label: "All (\(client.library.items.filter { !$0.isHidden && $0.archived != true }.count))", icon: "square.stack")
                                 viewChip("inbox", label: "Inbox (\(inboxCount(for: client.library)))", icon: "sparkles")
                                 viewChip("continue", label: "Continue", icon: "clock")
                                 viewChip("audiobook", label: "Audiobooks", icon: "book.closed")
@@ -227,40 +261,53 @@ struct LibraryView: View {
                             }
                         }
 
-                        if isCollectionView && filter != "folders" && filter != "continue" {
+                        if isCollectionView {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
-                                    ForEach([
-                                        ("all", "All"),
-                                        ("unplayed", "Unplayed"),
-                                        ("in_progress", "In progress"),
-                                        ("local", "On this device"),
-                                        ("quick", "Quick < 25m"),
-                                        ("finished", "Finished"),
-                                        ("archived", "Archived")
-                                    ], id: \.0) { key, label in
+                                    Menu {
+                                        sortPickerContent
+                                    } label: {
+                                        Label(sortLabel, systemImage: "arrow.up.arrow.down")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 10).padding(.vertical, 5)
+                                            .background(sortBy != "folder" ? HopperTheme.forest : HopperTheme.surface)
+                                            .foregroundColor(sortBy != "folder" ? .white : HopperTheme.ink)
+                                            .clipShape(Capsule())
+                                    }
+                                    if filter != "folders" && filter != "continue" {
+                                        Divider().frame(height: 18)
+                                        ForEach([
+                                            ("all", "All"),
+                                            ("unplayed", "Unplayed"),
+                                            ("in_progress", "In progress"),
+                                            ("local", "On this device"),
+                                            ("quick", "Quick < 25m"),
+                                            ("finished", "Finished"),
+                                            ("archived", "Archived")
+                                        ], id: \.0) { key, label in
+                                            Button {
+                                                smartFilter = key
+                                            } label: {
+                                                Text(label)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                                    .background(smartFilter == key ? HopperTheme.forest : HopperTheme.surface)
+                                                    .foregroundColor(smartFilter == key ? .white : HopperTheme.ink)
+                                                    .clipShape(Capsule())
+                                            }.buttonStyle(.plain)
+                                        }
+                                        Divider().frame(height: 18)
                                         Button {
-                                            smartFilter = key
+                                            groupSeries.toggle()
                                         } label: {
-                                            Text(label)
+                                            Label("Series", systemImage: "square.stack.3d.up")
                                                 .font(.caption2.weight(.semibold))
                                                 .padding(.horizontal, 10).padding(.vertical, 5)
-                                                .background(smartFilter == key ? HopperTheme.forest : HopperTheme.surface)
-                                                .foregroundColor(smartFilter == key ? .white : HopperTheme.ink)
+                                                .background(groupSeries ? HopperTheme.forest : HopperTheme.surface)
+                                                .foregroundColor(groupSeries ? .white : HopperTheme.ink)
                                                 .clipShape(Capsule())
                                         }.buttonStyle(.plain)
                                     }
-                                    Divider().frame(height: 18)
-                                    Button {
-                                        groupSeries.toggle()
-                                    } label: {
-                                        Label("Series", systemImage: "square.stack.3d.up")
-                                            .font(.caption2.weight(.semibold))
-                                            .padding(.horizontal, 10).padding(.vertical, 5)
-                                            .background(groupSeries ? HopperTheme.forest : HopperTheme.surface)
-                                            .foregroundColor(groupSeries ? .white : HopperTheme.ink)
-                                            .clipShape(Capsule())
-                                    }.buttonStyle(.plain)
                                     if search.trimmingCharacters(in: .whitespaces).count >= 2 {
                                         Button {
                                             spoilerSafe.toggle()
@@ -313,7 +360,7 @@ struct LibraryView: View {
                     InboxSectionView(query: search) { editingItem = $0 }
                 } else if filter == "bookmarks" {
                     BookmarksSectionView(query: search)
-                } else if client.library.items.isEmpty {
+                } else if client.library.items.allSatisfy(\.isHidden) {
                     VStack(spacing: 18) {
                         Image(systemName: "tray.and.arrow.down").font(.system(size: 47, weight: .ultraLight)).foregroundColor(HopperTheme.muted)
                         Text("Good things go in here.").font(.system(size: 23, design: .serif))
@@ -324,8 +371,10 @@ struct LibraryView: View {
                 } else if groupSeries && filter != "folders" {
                     SeriesGroupsSectionView(items: items)
                 } else {
-                    let flatSearch = !search.isEmpty || sortBy != "folder" || smartFilter != "all" || activeShelf != nil || filter == "continue"
-                    FolderContents(path: "", items: items, searching: flatSearch)
+                    let flatSearch = filter == "folders"
+                        ? !search.isEmpty
+                        : (!search.isEmpty || sortBy != "folder" || smartFilter != "all" || activeShelf != nil || filter == "continue")
+                    FolderContents(path: "", items: items, searching: flatSearch, showCreatedDate: showCreatedDate)
                 }
             }
             .listStyle(.plain).scrollContentBackground(.hidden).hopperScene()
@@ -354,16 +403,7 @@ struct LibraryView: View {
                             }
                         }
                         Divider()
-                        Picker("Sort by", selection: $sortBy) {
-                            Text("Folder & title").tag("folder")
-                            Text("File created (newest)").tag("created_desc")
-                            Text("File created (oldest)").tag("created_asc")
-                            Text("Recently added").tag("recent")
-                            Text("Title A–Z").tag("title")
-                            Text("Shortest first").tag("short")
-                            Text("Longest first").tag("long")
-                            Text("Recently played").tag("played")
-                        }
+                        sortPickerContent
                         Toggle("Group series & books", isOn: $groupSeries)
                         Toggle("Spoiler-safe search", isOn: $spoilerSafe)
                         Divider()
@@ -383,9 +423,21 @@ struct LibraryView: View {
                 }
             }
             .navigationDestination(for: String.self) { folder in
-                List { FolderContents(path: folder, items: items, searching: !search.isEmpty) }
-                    .listStyle(.plain).scrollContentBackground(.hidden).hopperScene()
-                    .navigationTitle(folder.split(separator: "/").last.map(String.init) ?? "Folders")
+                List {
+                    FolderContents(path: folder, items: items, searching: !search.isEmpty, showCreatedDate: showCreatedDate)
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden).hopperScene()
+                .navigationTitle(folder.split(separator: "/").last.map(String.init) ?? "Folders")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            sortPickerContent
+                        } label: {
+                            Label("Sort", systemImage: "arrow.up.arrow.down")
+                        }
+                        .accessibilityLabel("Sort folder items")
+                    }
+                }
             }
         }
     }
@@ -461,7 +513,8 @@ struct MediaDetailView: View {
                             if !meta.isEmpty {
                                 Text(meta).font(.caption).foregroundColor(HopperTheme.muted)
                             }
-                            Text("\(mediaDuration(live.duration)) · \(String(format: "%.1f MB", Double(live.bytes) / 1024 / 1024))")
+                            let dateSuffix = mediaShortDate(live.effectiveCreatedAt).map { " · \($0)" } ?? ""
+                            Text("\(mediaDuration(live.duration)) · \(String(format: "%.1f MB", Double(live.bytes) / 1024 / 1024))\(dateSuffix)")
                                 .font(.caption2).foregroundColor(HopperTheme.muted)
                             if let tags = live.tags, !tags.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {

@@ -4,6 +4,7 @@ import SwiftUI
 struct FolderContents: View {
     let path: String
     let searching: Bool
+    let showCreatedDate: Bool
     let descendants: [MediaItem]
     let direct: [MediaItem]
     let children: [String]
@@ -13,9 +14,10 @@ struct FolderContents: View {
     @State private var editingItem: MediaItem?
     @State private var bookmarkDraft: BookmarkDraft?
 
-    init(path: String, items: [MediaItem], searching: Bool = false) {
+    init(path: String, items: [MediaItem], searching: Bool = false, showCreatedDate: Bool = false) {
         self.path = path
         self.searching = searching
+        self.showCreatedDate = showCreatedDate
         let prefix = path.isEmpty ? "" : path + "/"
         descendants = items.filter { path.isEmpty || $0.folder == path || $0.folder.hasPrefix(prefix) }
         direct = searching ? descendants : descendants.filter { $0.folder == path }
@@ -38,7 +40,7 @@ struct FolderContents: View {
             Section {
                 ForEach(direct) { item in
                     let done = item.progress?.completed == true
-                    Button { player.playAll(descendants, startingAt: item) } label: { MediaRow(item: item) }
+                    Button { player.playAll(descendants, startingAt: item) } label: { MediaRow(item: item, showCreatedDate: showCreatedDate) }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button { player.enqueue(item) } label: { Label("Queue", systemImage: "text.badge.plus") }

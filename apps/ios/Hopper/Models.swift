@@ -29,6 +29,14 @@ struct MediaItem: Decodable, Identifiable {
     var hasTranscript: Bool? = nil
     var canKeep: Bool { !isLocal || automaticDownload == true }
     var isLocal: Bool { sources.contains { $0.local && $0.online } }
+    var isHidden: Bool {
+        filename.hasPrefix(".") || folder.split(separator: "/").contains { $0.hasPrefix(".") }
+    }
+    var effectiveCreatedAt: UInt64 {
+        if let created = fileCreatedAt, created > 0 { return created }
+        if let added = addedAt, added > 0 { return added }
+        return 0
+    }
     var subtitle: String {
         if !creator.isEmpty { return creator }
         if let series, !series.isEmpty { return series }
@@ -174,4 +182,9 @@ func mediaDuration(_ seconds: Double?) -> String {
     if mins < 60 { return "\(mins) min" }
     let h = mins / 60, m = mins % 60
     return m > 0 ? "\(h) hr \(m) min" : "\(h) hr"
+}
+
+func mediaShortDate(_ timestamp: UInt64) -> String? {
+    guard timestamp > 0 else { return nil }
+    return Date(timeIntervalSince1970: TimeInterval(timestamp)).formatted(date: .numeric, time: .omitted)
 }

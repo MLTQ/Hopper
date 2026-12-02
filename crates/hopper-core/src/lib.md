@@ -40,3 +40,5 @@ Startup recovers temporary playback downloads. Periodic maintenance applies sync
 The merged podcast library orders subscriptions by newest known episode publication across owners. Each node holds a memory-only cache of Podcast Index category IDs.
 
 Each desktop starts a separate durable episode download worker. The merged catalogue includes owner download status.
+
+Library listings and peer snapshots exclude hidden dotfiles and dot-directories. Merging identical content across sources preserves the earliest positive `file_created_at` so downloaded copies retain the source file's creation date.

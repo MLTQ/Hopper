@@ -15,4 +15,4 @@ Playable chapter entries accept optional artwork URLs and hidden artwork markers
 
 The local library distinguishes automatic downloads from other local sources. Native playback locations contain either a local file path or a scoped streaming path.
 
-Library and MediaItem also decode synced curation overlays (tags, series, archived, hasOverride, bookmarkCount, hasTranscript, hasArtwork, addedAt), shelves, bookmarks, playback preferences, scoped grant tokens (artworkToken, eventsToken, feedToken), FTS5 search responses, Fill My Time queue requests, and timestamped transcript cues.
+Library and MediaItem also decode synced curation overlays (tags, series, archived, hasOverride, bookmarkCount, hasTranscript, hasArtwork, addedAt, fileCreatedAt), shelves, bookmarks, playback preferences, scoped grant tokens (artworkToken, eventsToken, feedToken), FTS5 search responses, Fill My Time queue requests, and timestamped transcript cues. `MediaItem.isHidden` identifies dotfiles and dot-directories; `MediaItem.effectiveCreatedAt` prefers a positive `fileCreatedAt` before falling back to `addedAt`.
