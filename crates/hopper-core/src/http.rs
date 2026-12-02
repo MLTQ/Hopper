@@ -591,7 +591,9 @@ async fn upload(State(node): State<Node>, mut multipart: Multipart) -> Api<Impor
         let (folder, name) = clean.rsplit_once('/').unwrap_or(("", &clean));
         let name = name.to_owned();
         let folder = folder.to_owned();
-        if import::format(std::path::Path::new(&name)).is_none() {
+        if import::is_hidden_media(&name, &folder)
+            || import::format(std::path::Path::new(&name)).is_none()
+        {
             report.skipped += 1;
             continue;
         }

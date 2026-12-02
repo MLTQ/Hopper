@@ -31,6 +31,23 @@ pub fn format(path: &Path) -> Option<(&'static str, &'static str)> {
     )
 }
 
+pub fn is_dotfile_name(name: &str) -> bool {
+    name.starts_with('.')
+}
+
+pub fn is_hidden_media(filename: &str, folder: &str) -> bool {
+    is_dotfile_name(filename) || folder.split('/').any(is_dotfile_name)
+}
+
+pub fn created_at(meta: &std::fs::Metadata) -> u64 {
+    meta.created()
+        .ok()
+        .or_else(|| meta.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|t| t.as_secs())
+        .unwrap_or(0)
+}
+
 pub fn modified(meta: &std::fs::Metadata) -> u64 {
     meta.modified()
         .ok()
@@ -112,6 +129,7 @@ pub fn inspect(path: &Path, filename: &str, folder: &str, managed: bool) -> Resu
         chapters: vec![],
         has_artwork: false,
         added_at: crate::model::now(),
+        file_created_at: created_at(&after),
     };
     read_metadata(&path, &mut media);
     Ok(LocalMedia {
@@ -227,7 +245,10 @@ pub(crate) fn walk_import(
             .follow_links(false)
             .max_depth(32)
             .into_iter()
-            .filter_entry(|e| !managed_root.is_some_and(|root| e.path().starts_with(root)))
+            .filter_entry(|e| {
+                !managed_root.is_some_and(|root| e.path().starts_with(root))
+                    && !(e.depth() > 0 && e.file_name().to_str().is_some_and(is_dotfile_name))
+            })
         {
             let entry = match entry {
                 Ok(e) => e,
@@ -239,11 +260,11 @@ pub(crate) fn walk_import(
             if !entry.file_type().is_file() {
                 continue;
             }
-            if format(entry.path()).is_none() {
+            let filename = entry.file_name().to_string_lossy();
+            if is_dotfile_name(&filename) || format(entry.path()).is_none() {
                 report.skipped += 1;
                 continue;
             }
-            let filename = entry.file_name().to_string_lossy();
             let folder = entry
                 .path()
                 .parent()
@@ -251,12 +272,25 @@ pub(crate) fn walk_import(
                 .unwrap_or(Path::new(""))
                 .to_string_lossy()
                 .replace('\\', "/");
+            if is_hidden_media(&filename, &folder) {
+                report.skipped += 1;
+                continue;
+            }
             let inspected = if let Some(root) = managed_root {
                 (|| -> Result<LocalMedia> {
+                    let src_created = entry
+                        .path()
+                        .metadata()
+                        .ok()
+                        .map(|m| created_at(&m))
+                        .unwrap_or(0);
                     let directory = root.join("media");
                     let temp = tempfile::NamedTempFile::new_in(&directory)?;
                     std::fs::copy(entry.path(), temp.path())?;
                     let mut local = inspect(temp.path(), &filename, &folder, true)?;
+                    if src_created > 0 {
+                        local.media.file_created_at = src_created;
+                    }
                     let extension = entry
                         .path()
                         .extension()

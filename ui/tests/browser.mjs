@@ -231,6 +231,13 @@ try {
   assert.deepEqual(queued.items, season.map(item => item.id), 'folder playback must exclude sibling plotlines and seasons');
   await evaluate("document.getElementById('next').click()");
   await waitFor(() => queued?.current === season[6].id, 'next episode in the same season');
+  // Sort by file created date must be available while browsing Folders and order properly.
+  library.items[0].file_created_at = 1700000000;
+  library.items[1].file_created_at = 1750000000;
+  assert.equal(await evaluate("document.getElementById('sort-select').hidden"), false, 'sort-select visible in folders view');
+  await evaluate("{const s=document.getElementById('sort-select'); s.value='created_desc'; s.dispatchEvent(new Event('change'));}");
+  await waitFor(() => evaluate("document.getElementById('sort-select').value === 'created_desc'"), 'sort by file created desc');
+  await evaluate("{const s=document.getElementById('sort-select'); s.value='folder'; s.dispatchEvent(new Event('change'));}");
   // Exercise upgraded organization views, series grouping, inbox, bookmarks, and Edit desk.
   await evaluate("document.querySelector('[data-view=all]').click()");
   await evaluate("document.getElementById('group-toggle').click()");

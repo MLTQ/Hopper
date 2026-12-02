@@ -264,6 +264,7 @@ export function renderInbox(library, query, { artHtml }) {
 
   for (const item of library.items) {
     if (episodeMediaIds.has(item.id) || item.archived || item.progress?.completed) continue;
+    if (String(item.filename || '').startsWith('.') || String(item.folder || '').split('/').some(s => s.startsWith('.'))) continue;
     entries.push({
       sortAt: item.added_at || 0,
       kind: 'media',

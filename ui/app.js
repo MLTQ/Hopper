@@ -96,8 +96,20 @@ function matchesSmart(item) {
   return true;
 }
 
+function isHiddenItem(item) {
+  const name = String(item.filename || '');
+  const dir = String(item.folder || '');
+  return name.startsWith('.') || dir.split('/').some(seg => seg.startsWith('.'));
+}
+
+function itemCreatedAt(item) {
+  return item.file_created_at || item.added_at || 0;
+}
+
 function sortItems(list) {
   return [...list].sort((a, b) => {
+    if (sortBy === 'created_desc') return itemCreatedAt(b) - itemCreatedAt(a) || a.title.localeCompare(b.title, undefined, { numeric: true });
+    if (sortBy === 'created_asc') return (itemCreatedAt(a) || Infinity) - (itemCreatedAt(b) || Infinity) || a.title.localeCompare(b.title, undefined, { numeric: true });
     if (sortBy === 'recent') return (b.added_at || 0) - (a.added_at || 0) || a.title.localeCompare(b.title, undefined, { numeric: true });
     if (sortBy === 'title') return a.title.localeCompare(b.title, undefined, { numeric: true });
     if (sortBy === 'short') return (a.duration || Infinity) - (b.duration || Infinity);
@@ -112,6 +124,7 @@ function filtered() {
   const shelfSet = shelf ? new Set(shelf.item_ids) : null;
   const q = query.trim();
   const base = library.items.filter(item => {
+    if (isHiddenItem(item)) return false;
     if (shelfSet && !shelfSet.has(item.id)) return false;
     if (view === 'continue') {
       if (item.archived || !(item.progress?.position > 0 && !item.progress.completed)) return false;
@@ -264,7 +277,8 @@ function render() {
   $('group-toggle').hidden = !isCollectionView || folderView;
   $('group-toggle').classList.toggle('active', groupSeries);
   $('group-toggle').setAttribute('aria-pressed', String(groupSeries));
-  $('filter-bar').hidden = !isCollectionView || folderView || view === 'continue';
+  $('filter-bar').hidden = !isCollectionView;
+  $('filter-chips').hidden = !isCollectionView || folderView || view === 'continue';
   document.querySelectorAll('#filter-bar [data-smart]').forEach(el => el.classList.toggle('active', el.dataset.smart === smartFilter));
   $('spoiler-toggle').hidden = query.trim().length < 2;
   $('spoiler-toggle').classList.toggle('active', spoilerSafe);
@@ -329,6 +343,10 @@ function render() {
     $('collection').innerHTML = `<div class="list-heading"><span>IN YOUR COLLECTION</span><span>AVAILABLE FROM</span><span>LENGTH</span><span></span></div><div class="media-list">` + items.map(item => {
       const done = Boolean(item.progress?.completed);
       const tags = (item.tags || []).slice(0, 3).map(t => `<span class="tag-pill">#${esc(t)}</span>`).join('');
+      const createdTs = itemCreatedAt(item);
+      const dateStr = (sortBy === 'created_desc' || sortBy === 'created_asc') && createdTs > 0
+        ? ` · ${new Date(createdTs * 1000).toLocaleDateString()}`
+        : '';
       const metaBadges = [
         done ? '<span class="pill done-pill">✓ Played</span>' : '',
         item.has_transcript ? '<span class="pill muted-pill" title="Transcript available">≡</span>' : '',
@@ -339,7 +357,7 @@ function render() {
           ${art(item)}
           <div class="media-copy">
             <strong>${esc(item.title)}</strong>
-            <small>${esc(item.creator || item.series || item.album || item.folder || item.filename)} ${metaBadges} ${tags}</small>
+            <small>${esc(item.creator || item.series || item.album || item.folder || item.filename)}${esc(dateStr)} ${metaBadges} ${tags}</small>
             ${item.progress?.position && !done ? `<progress max="${item.duration || item.progress.duration || item.progress.position}" value="${item.progress.position}"></progress>` : ''}
           </div>
         </button>

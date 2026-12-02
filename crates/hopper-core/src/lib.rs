@@ -251,7 +251,16 @@ impl Node {
             .local_files()?
             .into_iter()
             .filter(import::available)
-            .map(|l| l.media)
+            .filter(|l| !import::is_hidden_media(&l.media.filename, &l.media.folder))
+            .map(|mut l| {
+                if l.media.file_created_at == 0 {
+                    l.media.file_created_at = std::fs::metadata(&l.path)
+                        .ok()
+                        .map(|m| import::created_at(&m))
+                        .unwrap_or(l.modified / 1_000_000_000);
+                }
+                l.media
+            })
             .collect();
         Ok(Snapshot {
             device: self.0.device.clone(),
@@ -275,7 +284,16 @@ impl Node {
         });
         let mut items = BTreeMap::<String, LibraryItem>::new();
         for mut local in self.local_files()? {
+            if import::is_hidden_media(&local.media.filename, &local.media.folder) {
+                continue;
+            }
             let online = import::available(&local);
+            if local.media.file_created_at == 0 {
+                local.media.file_created_at = std::fs::metadata(&local.path)
+                    .ok()
+                    .map(|m| import::created_at(&m))
+                    .unwrap_or(local.modified / 1_000_000_000);
+            }
             if !local.media.has_artwork && self.has_cached_artwork(&local.media.id) {
                 local.media.has_artwork = true;
             }
@@ -321,6 +339,9 @@ impl Node {
                 podcasts.jobs.extend(snapshot.podcasts.jobs);
                 podcasts.downloads.extend(snapshot.podcasts.downloads);
                 for media in snapshot.items {
+                    if import::is_hidden_media(&media.filename, &media.folder) {
+                        continue;
+                    }
                     let source = Source {
                         device_id: peer.device.id.clone(),
                         name: peer.device.name.clone(),
@@ -335,6 +356,9 @@ impl Node {
                             }
                             if media.has_artwork {
                                 item.media.has_artwork = true;
+                            }
+                            if item.media.file_created_at == 0 && media.file_created_at > 0 {
+                                item.media.file_created_at = media.file_created_at;
                             }
                         })
                         .or_insert_with(|| LibraryItem {

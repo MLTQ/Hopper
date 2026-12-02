@@ -95,9 +95,14 @@ async fn curation_artwork_sync_fts5_spoiler_guard_and_fill_queue() {
     assert!(status.success());
     let original_bytes = std::fs::read(&m4a_path).unwrap();
 
-    // Also add a second short file for fill-queue testing.
+    // Also add a second short file for fill-queue testing, plus dotfiles and a hidden directory that must be ignored.
     let short_path = media_dir.join("interlude.wav");
     std::fs::write(&short_path, wav(300)).unwrap();
+    std::fs::write(media_dir.join("._chapter1.m4a"), wav(5)).unwrap();
+    std::fs::write(media_dir.join(".hidden.wav"), wav(5)).unwrap();
+    let hidden_dir = media_dir.join(".Trash");
+    std::fs::create_dir(&hidden_dir).unwrap();
+    std::fs::write(hidden_dir.join("deleted.wav"), wav(5)).unwrap();
 
     let (desktop_a, hello_a) = Node::start(Config {
         data_dir: root.path().join("desktop-a"),
@@ -115,9 +120,23 @@ async fn curation_artwork_sync_fts5_spoiler_guard_and_fill_queue() {
     .unwrap();
 
     let report = desktop_a.import(vec![media_dir.clone()]).await.unwrap();
-    assert_eq!(report.added, 2);
+    assert_eq!(
+        report.added, 2,
+        "dotfiles and hidden folders must be ignored"
+    );
+
+    // Shared folder scans must also ignore dotfiles and hidden folders, and populate file_created_at.
+    let shared_info = desktop_a.share_folder(media_dir.clone()).await.unwrap();
+    assert_eq!(shared_info.files, 2);
 
     let lib_a = desktop_a.library().unwrap();
+    assert!(
+        lib_a
+            .items
+            .iter()
+            .all(|i| !i.media.filename.starts_with('.') && i.media.file_created_at > 0),
+        "visible items must exclude dotfiles and expose file_created_at"
+    );
     let mp3_item = lib_a
         .items
         .iter()

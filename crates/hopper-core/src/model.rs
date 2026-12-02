@@ -30,6 +30,8 @@ pub struct Media {
     pub has_artwork: bool,
     #[serde(default)]
     pub added_at: u64,
+    #[serde(default)]
+    pub file_created_at: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

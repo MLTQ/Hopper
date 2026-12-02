@@ -72,7 +72,7 @@
         <button id="play-all" class="secondary">▶ Play all</button>
       </div>
       <div id="filter-bar" class="filter-bar">
-        <div class="filter-chips">
+        <div id="filter-chips" class="filter-chips">
           <button class="chip active" data-smart="all">All</button>
           <button class="chip" data-smart="unplayed">Unplayed</button>
           <button class="chip" data-smart="in_progress">In progress</button>
@@ -85,6 +85,8 @@
           <button id="group-toggle" class="chip" title="Group multi-file audiobooks and series" aria-pressed="false">▤ Series</button>
           <select id="sort-select" class="toolbar-select" aria-label="Sort items">
             <option value="folder">Folder &amp; title</option>
+            <option value="created_desc">File created (newest)</option>
+            <option value="created_asc">File created (oldest)</option>
             <option value="recent">Recently added</option>
             <option value="title">Title A–Z</option>
             <option value="short">Shortest first</option>

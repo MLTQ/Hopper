@@ -45,7 +45,9 @@ struct LibraryView: View {
     @State private var importing = false
     private var items: [MediaItem] {
         client.library.items.filter { item in
-            (filter == "all" || item.kind == filter || filter == "continue" && (item.progress?.position ?? 0) > 0 && item.progress?.completed == false)
+            !item.filename.hasPrefix(".")
+            && !item.folder.split(separator: "/").contains { $0.hasPrefix(".") }
+            && (filter == "all" || item.kind == filter || filter == "continue" && (item.progress?.position ?? 0) > 0 && item.progress?.completed == false)
             && (search.isEmpty || "\(item.title) \(item.creator) \(item.folder)".localizedCaseInsensitiveContains(search))
         }.sorted {
             if $0.folder != $1.folder { return $0.folder.localizedStandardCompare($1.folder) == .orderedAscending }

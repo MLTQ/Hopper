@@ -147,7 +147,11 @@ impl Node {
                 .follow_root_links(false)
                 .follow_links(false)
                 .into_iter()
-                .filter_entry(|e| !e.path().starts_with(&private))
+                .filter_entry(|e| {
+                    !e.path().starts_with(&private)
+                        && !(e.depth() > 0
+                            && e.file_name().to_str().is_some_and(import::is_dotfile_name))
+                })
             {
                 let Ok(entry) = entry else {
                     skipped += 1;
@@ -162,7 +166,15 @@ impl Node {
                     continue;
                 }
                 let local = match previous.get(path).filter(|f| import::available(f)) {
-                    Some(file) => (**file).clone(),
+                    Some(file) => {
+                        let mut file = (**file).clone();
+                        if file.media.file_created_at == 0
+                            && let Ok(meta) = std::fs::metadata(path)
+                        {
+                            file.media.file_created_at = import::created_at(&meta);
+                        }
+                        file
+                    }
                     None => {
                         let parent = path
                             .parent()

@@ -20,6 +20,7 @@ struct MediaItem: Decodable, Identifiable {
     let automaticDownload: Bool?
     var hasArtwork: Bool? = nil
     var addedAt: UInt64? = nil
+    var fileCreatedAt: UInt64? = nil
     var tags: [String]? = nil
     var series: String? = nil
     var archived: Bool? = nil
