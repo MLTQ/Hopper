@@ -14,6 +14,9 @@ final class HopperPlayer: ObservableObject {
     @Published var playing = false
     @Published var loading = false
     @Published var rate: Float = 1 { didSet { if playing { engine.rate = rate }; nowPlaying() } }
+    @Published var sleepMode: String = "off"
+    @Published var sleepRemaining: Double = 0
+    @Published var transcriptCues: [TranscriptCue] = []
     let client: HopperClient
     @Published var playbackCover: UIImage?
     @Published var supplementalChapters: [Chapter]?
@@ -23,6 +26,10 @@ final class HopperPlayer: ObservableObject {
     var chapterRequest: [String] = []
     var artworkTask: Task<Void, Never>?
     var chapterTask: Task<Void, Never>?
+    private var transcriptTask: Task<Void, Never>?
+    private var transcriptItemId: String?
+    private var sleepUntil: Date?
+    private var sleepChapterStart: Double?
 
     @Published var downloadStatus: String?
     var downloadTasks: [String: Task<URL, Error>] = [:]
@@ -56,10 +63,13 @@ final class HopperPlayer: ObservableObject {
         }
         periodic = engine.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in
             Task { @MainActor in
-                guard let self, self.engine.currentItem != nil else { return }
+                guard let self else { return }
+                self.tickSleep()
+                guard self.engine.currentItem != nil else { return }
                 self.position = time.seconds.isFinite ? time.seconds : 0
                 let d = self.engine.currentItem?.duration.seconds ?? 0
                 self.duration = d.isFinite ? d : self.current?.duration ?? 0
+                self.checkSleepChapter()
                 if self.playing && Date().timeIntervalSince(self.lastCheckpoint) > 10 { self.checkpoint() }
                 self.nowPlaying()
             }
@@ -70,6 +80,7 @@ final class HopperPlayer: ObservableObject {
                 guard let self, let id = self.mediaIds[ObjectIdentifier(item)] else { return }
                 let d = item.duration.seconds
                 self.journal.record(ProgressBody(itemId: id, position: d.isFinite ? d : 0, duration: d.isFinite ? d : nil, completed: true))
+                if self.sleepMode == "track" { self.clearSleep(); return }
                 await self.fillQueue()
             }
         })
@@ -98,12 +109,119 @@ final class HopperPlayer: ObservableObject {
         let saved = UserDefaults.standard.data(forKey: "hopper-queue").flatMap { try? JSONDecoder().decode(QueueState.self, from: $0) } ?? client.library.queue
         queue = saved.items; currentId = saved.current
         position = current?.progress?.position ?? 0; duration = current?.duration ?? 0
-        if let current { updateArtwork(for: current) }
+        if let current {
+            rate = preferredRate(for: current)
+            updateArtwork(for: current)
+            loadTranscript(for: current.id)
+        }
     }
-    func play(_ item: MediaItem) async {
+
+    func preferredRate(for item: MediaItem) -> Float {
+        let prefs = client.library.prefs
+        if let ep = client.episodesByMedia[item.id], let r = prefs?.showRates[ep.showId], r > 0 { return Float(r) }
+        if let r = prefs?.kindRates[item.kind], r > 0 { return Float(r) }
+        if let r = prefs?.defaultRate, r > 0 { return Float(r) }
+        return 1.0
+    }
+
+    func rememberRate(_ newRate: Float) {
+        rate = newRate
+        guard let item = current else { return }
+        var prefs = client.library.prefs ?? PlaybackPrefs()
+        if let ep = client.episodesByMedia[item.id] {
+            prefs.showRates[ep.showId] = Double(newRate)
+        } else {
+            prefs.kindRates[item.kind] = Double(newRate)
+        }
+        Task { await client.savePrefs(prefs) }
+    }
+
+    func setSleepTimer(_ mode: String) {
+        sleepMode = mode
+        switch mode {
+        case "off":
+            sleepUntil = nil; sleepRemaining = 0; sleepChapterStart = nil
+        case "track":
+            sleepUntil = nil; sleepRemaining = 0; sleepChapterStart = nil
+        case "chapter":
+            sleepUntil = nil; sleepRemaining = 0
+            sleepChapterStart = currentChapter()?.start
+        default:
+            if let mins = Double(mode), mins > 0 {
+                sleepUntil = Date().addingTimeInterval(mins * 60)
+                sleepRemaining = mins * 60
+            }
+        }
+    }
+
+    func clearSleep() {
+        sleepMode = "off"
+        sleepUntil = nil
+        sleepRemaining = 0
+        sleepChapterStart = nil
+        pause()
+    }
+
+    private func tickSleep() {
+        guard let until = sleepUntil else { return }
+        let rem = until.timeIntervalSinceNow
+        if rem <= 0 {
+            clearSleep()
+        } else {
+            sleepRemaining = rem
+        }
+    }
+
+    private func checkSleepChapter() {
+        guard sleepMode == "chapter", playing else { return }
+        if let ch = currentChapter(), let start = sleepChapterStart, ch.start != start {
+            clearSleep()
+        }
+    }
+
+    func currentChapter() -> Chapter? {
+        playbackChapters.last { $0.start <= position && ($0.end ?? .infinity) > position }
+    }
+
+    var sleepLabel: String {
+        switch sleepMode {
+        case "off": return "☾"
+        case "track": return "☾ End"
+        case "chapter": return "☾ Ch"
+        default: return "☾ \(mediaTime(max(0, ceil(sleepRemaining))))"
+        }
+    }
+
+    func loadTranscript(for itemId: String?) {
+        guard transcriptItemId != itemId else { return }
+        transcriptTask?.cancel()
+        transcriptItemId = itemId
+        transcriptCues = []
+        guard let itemId else { return }
+        transcriptTask = Task {
+            let cues = await client.transcript(for: itemId)
+            guard !Task.isCancelled, transcriptItemId == itemId else { return }
+            transcriptCues = cues
+        }
+    }
+
+    func currentCue(at seconds: Double? = nil) -> TranscriptCue? {
+        let t = seconds ?? position
+        return transcriptCues.first(where: { t >= $0.start && t <= $0.end })
+            ?? transcriptCues.last(where: { $0.start <= t })
+    }
+
+    func play(_ item: MediaItem, at explicitStart: Double? = nil) async {
+        if let explicitStart, currentId == item.id, let active = engine.currentItem, active.status != .failed {
+            seek(explicitStart)
+            if !playing { resume() }
+            return
+        }
         checkpoint(); engine.pause(); wantsPlayback = true; downloadStatus = nil; recovering = nil
         generation = UUID(); let token = generation
         engine.removeAllItems(); mediaIds.removeAll(); currentId = item.id; loading = true
+        rate = preferredRate(for: item)
+        loadTranscript(for: item.id)
         if !queue.contains(item.id) { queue.append(item.id) }
         persistQueue()
         do {
@@ -117,7 +235,11 @@ final class HopperPlayer: ObservableObject {
             engine.insert(entry, after: nil)
             let progress = client.library.items.first { $0.id == item.id }?.progress
             let pending = journal.pendingProgress(for: item.id)
-            position = pending.map { $0.completed ? 0 : $0.position } ?? (progress?.completed == false ? progress?.position ?? 0 : 0)
+            if let explicitStart {
+                position = max(0, explicitStart)
+            } else {
+                position = pending.map { $0.completed ? 0 : $0.position } ?? (progress?.completed == false ? progress?.position ?? 0 : 0)
+            }
             if position > 0 { await engine.seek(to: CMTime(seconds: position, preferredTimescale: 600)) }
             guard generation == token else { return }
             if wantsPlayback { engine.playImmediately(atRate: rate) }
@@ -143,6 +265,26 @@ final class HopperPlayer: ObservableObject {
         Task { await play(item) }
     }
     func enqueue(_ item: MediaItem) { if !queue.contains(item.id) { queue.append(item.id); persistQueue(); Task { await fillQueue() } } }
+    func playNext(_ item: MediaItem) {
+        queue.removeAll { $0 == item.id }
+        if let currentId, let idx = queue.firstIndex(of: currentId) {
+            queue.insert(item.id, at: idx + 1)
+        } else {
+            queue.insert(item.id, at: 0)
+        }
+        trimUpcoming(); persistQueue(); Task { await fillQueue() }
+    }
+    func clearQueue() {
+        pause()
+        generation = UUID()
+        engine.removeAllItems()
+        mediaIds.removeAll()
+        currentId = nil
+        queue = []
+        loadTranscript(for: nil)
+        persistQueue()
+        nowPlaying()
+    }
     func playAll(_ items: [MediaItem], startingAt selected: MediaItem? = nil) { queue = items.map(\.id); if let first = selected ?? items.first { Task { await play(first) } } else { persistQueue() } }
     func remove(at offsets: IndexSet) {
         let visible = queuedItems
@@ -167,7 +309,10 @@ final class HopperPlayer: ObservableObject {
     private func currentChanged() {
         guard let item = engine.currentItem, let id = mediaIds[ObjectIdentifier(item)] else { playing = false; nowPlaying(); return }
         if currentId != id { downloadStatus = nil; recovering = nil }
-        currentId = id; position = 0; duration = current?.duration ?? 0; persistQueue(); nowPlaying()
+        currentId = id; position = 0; duration = current?.duration ?? 0
+        if let current { rate = preferredRate(for: current) }
+        loadTranscript(for: id)
+        persistQueue(); nowPlaying()
         if let url = (item.asset as? AVURLAsset)?.url, !url.isFileURL {
             _ = playbackDownload(id)
         }

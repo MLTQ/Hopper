@@ -8,3 +8,5 @@ remain available after unsubscribe. Processing commands target the show's owning
 A sheet opened from an episode sends cut_episode with per-job settings. The show-level form starts with one unplayed episode.
 
 The confirmation button sends the selected episode(s) to the Cutting room.
+
+Show settings also configure per-show remembered playback speed (`PlaybackPrefs.showRates`) and display the private cleaned RSS feed URL when the show is locally owned.

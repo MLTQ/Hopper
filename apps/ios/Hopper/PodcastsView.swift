@@ -47,6 +47,7 @@ struct PodcastShowView: View {
     @State private var settings = false
     @State private var cutting = false
     @State private var cutEpisode: PodcastEpisode?
+    @State private var inspectingJob: PodcastJob?
     @State private var preparing: String?
     private var show: PodcastShow? { client.podcasts.shows.first { $0.id == showId } }
     var body: some View {
@@ -98,6 +99,11 @@ struct PodcastShowView: View {
                                 Button { cutEpisode = episode } label: {
                                     Label("Cut ads", systemImage: "scissors")
                                 }.buttonStyle(.bordered).disabled(client.podcasts.job(for: episode)?.active == true)
+                                if let job = client.podcasts.job(for: episode),
+                                   !job.active, (job.hasAnalysis == true || job.state == "ready"),
+                                   show.owner.id == client.library.device.id {
+                                    Button("Edit desk") { inspectingJob = job }.buttonStyle(.bordered)
+                                }
                             }
                         }.padding(.vertical, 8).listRowBackground(HopperTheme.background)
                     }
@@ -112,6 +118,7 @@ struct PodcastShowView: View {
                     }
                     .sheet(isPresented: $settings) { PodcastSettingsView(show: show) }
                     .sheet(item: $cutEpisode) { episode in CutAdsView(show: show, episode: episode) }
+                    .sheet(item: $inspectingJob) { job in EditDeskView(jobId: job.id) }
                     .sheet(isPresented: $cutting) { CutAdsView(show: show) }
                     .refreshable { action(PodcastCommand(ownerId: show.owner.id, action: "refresh", showId: show.id)) }
             } else { Text("This show is no longer followed.").foregroundColor(HopperTheme.muted) }

@@ -14,3 +14,5 @@ Library now decodes optional Home and delivery status fields.
 Playable chapter entries accept optional artwork URLs and hidden artwork markers from newer hosts.
 
 The local library distinguishes automatic downloads from other local sources. Native playback locations contain either a local file path or a scoped streaming path.
+
+Library and MediaItem also decode synced curation overlays (tags, series, archived, hasOverride, bookmarkCount, hasTranscript, hasArtwork, addedAt), shelves, bookmarks, playback preferences, scoped grant tokens (artworkToken, eventsToken, feedToken), FTS5 search responses, Fill My Time queue requests, and timestamped transcript cues.

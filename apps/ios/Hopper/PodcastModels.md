@@ -12,3 +12,5 @@ The optional feed URL lets discovery recognize shows already followed on the sel
 Downloads decode as an optional catalogue list for compatibility with older desktops. Each record gives episode ID, owner-scoped show ID, state and user-facing message.
 
 Current cut options omit the retired keepBanter control. Unknown legacy fields are ignored on decoding.
+
+Includes Edit desk inspection (`JobAnalysisView`, `JobSegmentView`) and zero-LLM local re-render request models (`RerenderBody`).

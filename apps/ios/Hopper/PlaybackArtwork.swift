@@ -23,7 +23,7 @@ extension HopperPlayer {
             }
         }
         let active = playbackChapters.last { $0.start <= position && ($0.end ?? .infinity) > position }
-        let urls = [active?.artworkUrl].compactMap { $0 } + client.coverURLs(for: episode)
+        let urls = [active?.artworkUrl].compactMap { $0 } + client.coverURLs(for: item)
         guard artworkRequest != urls || artworkMedia != item.id else { return }
         artworkTask?.cancel()
         if artworkMedia != item.id { playbackCover = nil; systemCover = nil }

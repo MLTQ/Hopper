@@ -15,3 +15,5 @@ accent fill. Playback, scrubbing and queue contracts are unchanged.
 The full and mini player show current chapter artwork. Silent image cues stay out of the chapter menu.
 
 The player shows when an episode is downloading or temporarily saved, and distinguishes permanent local files.
+
+QueueView displays total remaining duration across queued items and offers Fill My Time auto-packing (`FillTimeView`) and queue clearing. PlayerView includes per-show/per-kind remembered playback speeds (`0.75×`–`2.5×`), a sleep timer (15–60 minutes, end of chapter, end of item), one-tap timestamp bookmarking (auto-capturing the current transcript cue), the live synced transcript viewer (`TranscriptSheetView`), and an in-player bookmarks list.

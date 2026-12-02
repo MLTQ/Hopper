@@ -54,6 +54,39 @@ struct PodcastCommand: Encodable {
     var newestFirst: Bool?; var cutOptions: CutOptions?; var options: CutOptions?; var jobId: String?
 }
 struct PodcastResult: Decodable { let showId: String?; let mediaId: String?; let jobIds: [String] }
+struct JobSegmentView: Decodable, Identifiable {
+    let index: Int
+    let start: Double
+    let end: Double
+    let kind: String
+    let confidence: Double
+    let reason: String
+    let wouldCut: Bool
+    let excluded: Bool
+    let activeCut: Bool
+    var id: Int { index }
+}
+struct JobAnalysisView: Decodable, Identifiable {
+    let jobId: String
+    let episodeId: String
+    let showId: String
+    let episodeTitle: String
+    let showTitle: String
+    let state: String
+    let message: String
+    let sourceDuration: Double
+    let removedSeconds: Double
+    let originalId: String?
+    let outputId: String?
+    let options: CutOptions
+    let segments: [JobSegmentView]
+    var id: String { jobId }
+}
+struct RerenderBody: Encodable {
+    let excludedSegments: [Int]
+    let fadeMs: Int?
+    let keepPromos: Bool?
+}
 
 extension HopperClient {
     var podcasts: PodcastCatalogue { library.podcasts ?? .empty }

@@ -206,3 +206,14 @@ The signed update was installed on Iris, whose saved Home setting is Aine. Aine�
 Removed the conversation-retention toggle from iOS and desktop, along with story-oriented agent examples. The editing plan always preserves legacy banter classifications. Persisted false values normalize to true for compatibility with older clients. Existing tests cover deserialization, retention under old preferences, and a legacy inbox analysis passing through rendering without losing conversation.
 
 All 24 core tests, workspace Clippy, desktop browser checks, both embedded iOS targets, the signed iPhone build and the macOS bundle build passed. The updated agent skill passed validation. The signed update was installed on Iris. Aine built revision `77668b0` in release mode; its updated executable was installed and verified in the running desktop window. Physical UI interaction and Windows execution were not checked for this change; ad classification was exercised with fixtures, without another live Hermes run.
+
+## Organization, curation, transcripts, deep search and Edit desk on iOS — November 29, 2026
+
+Extended the native SwiftUI iOS app (`apps/ios/Hopper`) to match the desktop Neon update (`05c5ed2`):
+
+- Added the unified Inbox, Bookmarks gallery, synced custom Shelves, Smart Filter chips, sorting, Series/Book grouping, the "Right where you left off" hero card, non-destructive metadata overlay editor (`EditMetadataView`), and shelf editor (`ShelfEditorView`).
+- Added ranked FTS5 deep search across transcripts, chapters, bookmarks and show notes (`DeepSearchSectionView`) with the spoiler-safe toggle and filtered-match notice.
+- Added Fill My Time queue packing (`FillTimeView`), Play Next insertion, queue clearing, remaining queue duration, per-show and per-kind remembered playback rates (`0.75×`–`2.5×`), sleep timers (15–60 minutes, end of chapter, end of item), timestamp bookmarking with active cue quote capture, and the live synced transcript sheet (`TranscriptSheetView`).
+- Added embedded media cover art resolution via `/artwork/:id?grant=`, live Server-Sent Events refresh via `/events?grant=`, publisher transcript fallback for original peer episodes, and the interactive Cutting room Edit desk (`EditDeskView`) with segment timeline inspection, original splice preview, and zero-LLM local re-rendering.
+
+Both embedded iOS Rust targets (`aarch64-apple-ios` and `aarch64-apple-ios-sim`), workspace Clippy with warnings denied, Rust formatting, and the signed iPhone build passed. The signed app bundle was installed on Iris (`00008130-0001342626D0001C`); automatic launch was deferred by the iPhone lock screen, so interactive on-device screen layout and physical tap walkthroughs were not observed during installation.
